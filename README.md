@@ -41,7 +41,7 @@ pio device monitor -e gateway                                  # gateway のシ�
 pio device monitor -e mug                                      # node のシリアル出力（115200 bps）
 ```
 
-node 側の送信先は `src/config.h` の `COMM_GATEWAY_MAC`。受信機の起動画面に出る AP MAC を設定する。
+node 側の送信先は `src/config.h` の `COMM_GATEWAY_MAC`。受信機の起動画面に出る AP MAC を設定する。本体を交換・追加するときの手順は [doc/mac-address-guide.md](doc/mac-address-guide.md) を参照。
 
 新しいゲームの足し方は [doc/system-architecture.md](doc/system-architecture.md) の「ビルド環境」を参照。
 
@@ -191,6 +191,7 @@ func _on_gateway(data: Dictionary) -> void:
 
 ## ドキュメント
 
+- [doc/mac-address-guide.md](doc/mac-address-guide.md) — MAC アドレスの仕組みと、gateway・node を交換・追加するときの手順
 - [doc/system-architecture.md](doc/system-architecture.md) — システム構成・ビルド環境・通信プロトコル・各機能の仕様
 - [doc/gateway-accel.md](doc/gateway-accel.md) — gateway 自身の加速度・角速度（`node` = 0 の行）の仕様と設計判断
 - [doc/fw-structure-proposal.md](doc/fw-structure-proposal.md) — ファイル構成の設計意図、モジュールの追加手順
