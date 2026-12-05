@@ -41,7 +41,7 @@ pio device monitor -e gateway                                  # gateway のシ�
 pio device monitor -e mug                                      # node のシリアル出力（115200 bps）
 ```
 
-node 側の送信先は `src/config.h` の `COMM_GATEWAY_MAC`。受信機の起動画面に出る AP MAC を設定する。
+node 側の送信先は `src/config.h` の `COMM_GATEWAY_MAC`。受信機の起動画面に出る AP MAC を設定する。本体を交換・追加するときの手順は [doc/mac-address-guide.md](doc/mac-address-guide.md) を参照。
 
 新しいゲームの足し方は [doc/system-architecture.md](doc/system-architecture.md) の「ビルド環境」を参照。
 
@@ -172,7 +172,7 @@ func _on_gateway(data: Dictionary) -> void:
 | `gyro.x` / `gyro.y` / `gyro.z` | float | gateway の行（`node` = 0）だけ。内蔵 IMU の角速度 [deg/s]（±2000）。補正なしの生の値で、Sensor Test App の gX/gY/gZ と同じ単位・向き |
 | `vibration` | int | 今の振動の強さ（0〜100 [%]）。0 なら止まっている |
 | `drink.armed` | 0 / 1 | 1 = 検出中（A ボタンで開始済み）。0 のときは他の `drink` の値を使わない |
-| `drink.active` | 0 / 1 | 1 = 飲んでいる。40° 以上の傾きが 0.3 秒続くと 1、30° 未満に戻ると 0 |
+| `drink.active` | 0 / 1 | 1 = 飲んでいる。20° 以上の傾きが 0.02 秒（判定 1 回分）続くと 1、15° 未満に戻ると 0 |
 | `drink.tilt` | int | 直立の基準からの傾き [deg]。方向は区別しない |
 | `drink.gulps` | int | 「ゴクッ」の回数の累計（連続振動のときも同じ間隔で数える）。node の再起動で 0 に戻る |
 | `battery.level` | int | 電池残量 [%]。取得できないときは負の値 |
@@ -191,6 +191,7 @@ func _on_gateway(data: Dictionary) -> void:
 
 ## ドキュメント
 
+- [doc/mac-address-guide.md](doc/mac-address-guide.md) — MAC アドレスの仕組みと、gateway・node を交換・追加するときの手順
 - [doc/system-architecture.md](doc/system-architecture.md) — システム構成・ビルド環境・通信プロトコル・各機能の仕様
 - [doc/gateway-accel.md](doc/gateway-accel.md) — gateway 自身の加速度・角速度（`node` = 0 の行）の仕様と設計判断
 - [doc/fw-structure-proposal.md](doc/fw-structure-proposal.md) — ファイル構成の設計意図、モジュールの追加手順

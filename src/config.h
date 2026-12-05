@@ -63,9 +63,9 @@
 #endif
 
 #define DRINK_PERIOD_MS               20     // 判定周期 [ms]
-#define DRINK_TILT_START_DEG          40     // この角度以上で飲み始め候補 [deg]
-#define DRINK_TILT_END_DEG            30     // この角度未満で飲み終わり [deg]
-#define DRINK_START_HOLD_MS           300    // 飲み始めと判定するまでの継続時間 [ms]
+#define DRINK_TILT_START_DEG          20     // この角度以上で飲み始め候補 [deg]
+#define DRINK_TILT_END_DEG            15     // この角度未満で飲み終わり [deg]
+#define DRINK_START_HOLD_MS           20     // 飲み始めと判定するまでの継続時間 [ms]
 #ifndef DRINK_VIB_CONTINUOUS
 #define DRINK_VIB_CONTINUOUS          1      // 1: 飲んでいる間ずっと振動 / 0: ゴクッのパターンを繰り返す
 #endif
@@ -77,7 +77,7 @@
 #define DRINK_GULP_INTERVAL_SLOW_MS   650    // 浅い傾きでのゴクッ間隔 [ms]
 #define DRINK_GULP_INTERVAL_FAST_MS   350    // 90° 傾けたときのゴクッ間隔 [ms]
 #define DRINK_CALIB_SAMPLES           25     // 直立基準を取るサンプル数（× DRINK_PERIOD_MS）
-#define DRINK_FILTER_ALPHA            0.3f   // ローパス係数（小さいほど滑らか・遅い）
+#define DRINK_FILTER_ALPHA            0.6f   // ローパス係数（小さいほど滑らか・遅い）
 #define DRINK_STOP_HOLD_MS            1000   // ボタン A をこの時間以上長押しで検出停止 [ms]
 
 #define LOWBAT_PERIOD_MS              1000   // 電池残量の確認周期 [ms]
