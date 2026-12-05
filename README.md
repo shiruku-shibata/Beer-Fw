@@ -172,7 +172,7 @@ func _on_gateway(data: Dictionary) -> void:
 | `gyro.x` / `gyro.y` / `gyro.z` | float | gateway の行（`node` = 0）だけ。内蔵 IMU の角速度 [deg/s]（±2000）。補正なしの生の値で、Sensor Test App の gX/gY/gZ と同じ単位・向き |
 | `vibration` | int | 今の振動の強さ（0〜100 [%]）。0 なら止まっている |
 | `drink.armed` | 0 / 1 | 1 = 検出中（A ボタンで開始済み）。0 のときは他の `drink` の値を使わない |
-| `drink.active` | 0 / 1 | 1 = 飲んでいる。40° 以上の傾きが 0.3 秒続くと 1、30° 未満に戻ると 0 |
+| `drink.active` | 0 / 1 | 1 = 飲んでいる。20° 以上の傾きが 0.02 秒（判定 1 回分）続くと 1、15° 未満に戻ると 0 |
 | `drink.tilt` | int | 直立の基準からの傾き [deg]。方向は区別しない |
 | `drink.gulps` | int | 「ゴクッ」の回数の累計（連続振動のときも同じ間隔で数える）。node の再起動で 0 に戻る |
 | `battery.level` | int | 電池残量 [%]。取得できないときは負の値 |
