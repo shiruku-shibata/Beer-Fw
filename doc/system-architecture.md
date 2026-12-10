@@ -19,26 +19,24 @@
 ```mermaid
 flowchart TB
     S["node（M5StickC Plus2 × 最大 8 台）<br/>有効なモジュールを周期ごとに計測<br/>全モジュールの値を 1 パケットにまとめて送信"]
-    R["gateway（M5StickC Plus2 × 1 台）<br/>WiFi AP + ESP-NOW で受信、MAC で node を識別<br/>受信ごとに JSON を 1 行シリアル出力"]
-    P["PC 側の受け口（方式未決）<br/>GDExtension でシリアルを直接読む、または<br/>ブリッジがシリアルを UDP に中継する"]
+    R["gateway（M5StickC シリーズ × 1 台）<br/>WiFi AP + ESP-NOW で受信、MAC で node を識別<br/>受信ごとに JSON を 1 行シリアル出力"]
+    P["PC 側の受け口<br/>beer-rhythm: GDExtension でシリアルを直接読む<br/>接続確認（godot/）: ブリッジが UDP に中継する"]
     G["Godot Engine<br/>node ごとに 1 サンプルずつ受け取る<br/>ゲーム側ロジック（本書の対象外）"]
 
-    S -- "ESP-NOW · ヘッダ + モジュール別レコード · 10 Hz" --> R
+    S -- "ESP-NOW · ヘッダ + モジュール別レコード<br/>node 10 Hz、mug 1 Hz + 状態変化時" --> R
     R -- "USB シリアル 1500000 bps · 1 行 1 JSON" --> P
     P -- "GDExtension 直結、または UDP" --> G
-
-    style P stroke-dasharray: 5 4
 ```
 
-PC 側の受け口は方式が未決（「Godot 連携方式」を参照）。Godot からデバイスへの逆方向の通信は現状ない。
+PC 側の受け口は「Godot 連携方式」を参照。Godot からデバイスへの逆方向の通信は現状ない。
 
 ## ハードウェア・開発環境
 
-node と gateway は同じデバイス・同じソースツリーを使い、PlatformIO の環境で役割を切り替える。
+node と gateway は同じソースツリーを使い、PlatformIO の環境で役割を切り替える。
 
 | 項目 | 内容 |
 | --- | --- |
-| デバイス | M5StickC Plus2（ESP32、内蔵 IMU、LCD、ボタン A） |
+| デバイス | node: M5StickC Plus2。gateway: M5StickC シリーズ（今の実機は ESP32-PICO-D4 の M5StickC / M5StickC Plus。Plus2 でも動作確認済み） |
 | platform | espressif32@6.5.0 |
 | board | m5stick-c |
 | framework | arduino |
@@ -286,24 +284,21 @@ gateway 自身の加速度・角速度の行（`GATEWAY_ACCEL_PERIOD_MS` ごと�
 
 どの方式でも、Godot 側は「1 メッセージ = 1 パケット分の JSON」を `node` ごとに受け取る形に揃える。
 
-接続確認用に「USB シリアル + PC ブリッジ」を実装済み（`tools/`・`godot/`）。手順は [godot-connection-test.md](godot-connection-test.md)。
+beer-rhythm は「USB シリアル + GDExtension」（gdext-serial、macOS の Apple シリコン用）を使う。接続確認用には「USB シリアル + PC ブリッジ」を使う（`tools/`・`godot/`）。手順は [godot-connection-test.md](godot-connection-test.md)。
 
 ## 現状の課題
 
 | 課題 | 場所 | 影響 | 方針 |
 | --- | --- | --- | --- |
 | 送信周期 100 ms（10 Hz） | `config.h` `COMM_TX_PERIOD_MS`、`ACCEL_PERIOD_MS` | ゲーム入力としては遅延が大きい | 必要なレートが決まったら設定値を下げる |
-| gateway MAC がハードコード | `config.h` `COMM_GATEWAY_MAC` | gateway を交換すると全 node の再ビルドが必要 | ブロードキャスト送信、またはペアリング手順を検討する |
+| gateway MAC がハードコード | `config.h` `COMM_GATEWAY_MAC` | gateway を交換すると全 node の書き込み直しが必要（`build_flags` の `COMM_GATEWAY_MAC_HEX` で変えられる） | ブロードキャスト送信、またはペアリング手順を検討する |
 | シリアルの帯域・ボーレート | gateway シリアル | 1500000 bps ≒ 150 kB/s。gateway 自身の行 約 142 バイト × 100 Hz ≒ 14 kB/s、`node` 環境の node 約 180 バイト × 10 Hz × 8 台 ≒ 14.4 kB/s で合計約 19 %。460800・921600 は macOS 標準ドライバ（FTDI / CH9102）で化けたため使わない。Windows では未確認 | ボーレートを変えるときは、使う PC・USB チップで実機確認する |
 | LCD を毎回全面再描画 | `core/display` | ちらつき | 必要なら差分描画にする |
-| 実機での動作確認が未実施 | — | 新構成は 2026-10-04 時点でビルド確認のみ | node・gateway を書き込んで確認する |
 
 解決済み（2026-10-04 の構成変更で対応）: 受信キュー 1 件による欠落、ログと JSON の混在、ペイロードに版数・シーケンス番号がない、Sender / Receiver で構造体を二重管理。
 
 ## 未決事項
 
-- [ ] Godot 連携方式をどれにするか（推奨: USB シリアル + PC ブリッジか GDExtension）
-- [ ] 使用する Godot のバージョンと対象 OS
 - [ ] ゲームで必要な送信レートと許容できる遅延
 - [ ] 同時に使う node の台数（現状の上限は 8 台）
 - [ ] 加速度以外に送るデータはあるか（ボタンなど。gateway のジャイロ・node の電池残量は対応済み）

@@ -19,7 +19,8 @@ M5StickC Plus2 を使ったゲーム用の共通ファームウェア。
 
 ## 必要なもの
 
-- M5StickC Plus2（node 1 台〜、gateway 1 台）
+- M5StickC Plus2（node 用、1 台〜）
+- M5StickC シリーズ 1 台（gateway 用。M5StickC Plus2 でもよい）
 - M5StickC Vibration Hat（M5Stack U159）（振動を使う場合）
 - [PlatformIO](https://platformio.org/)（VS Code 拡張または CLI）
 
@@ -79,7 +80,7 @@ gateway の通常画面には、上から gateway 自身の加速度、node ご�
 ```
 
 - MAC はチップ固有で、再起動や書き直しでは変わらない。node の B ボタンで出る `My MAC`（起動時にも 2 秒出る）を使う。
-- 表にない node は書き込み時の `NODE_ID` のまま出力する。gateway のログに `Add: {"AA:BB:CC:DD:EE:FF", 1},` と表に足す 1 行が出るので、それをコピーすればよい。
+- 表にない node は書き込み時の `NODE_ID` のまま出力する。gateway のログに `Add: {"AA:BB:CC:DD:EE:FF", 1},` と表に足す 1 行が出るので、表の最後に足す。**その前の行の末尾に ` \` を付ける**（ないとビルドエラーになる）。
 - 同じ MAC や同じ番号が表に 2 回あると、gateway の起動時に警告が出る。
 
 ## 使い方（ビールジョッキ）
@@ -93,6 +94,11 @@ gateway の通常画面には、上から gateway 自身の加速度、node ご�
 ## 受信データ（Godot・PC 側向け）
 
 gateway は node から 1 パケット受け取るごとに、USB シリアルへ JSON を 1 行出す。Godot では `tools/serial_udp_bridge.py` が UDP に中継したものを `godot/gateway_receiver.gd`（`GatewayReceiver`）で受け取る。手順は [doc/godot-connection-test.md](doc/godot-connection-test.md)。
+
+**beer-rhythm で使うとき**は、ゲームが gateway のシリアルを直接読む。
+
+- ブリッジは起動しない（ポートを取り合うため）
+- PC に USB でつなぐのは gateway だけにし、node（ジョッキ）は外す。両方つなぐと、ゲームが node のポートを開くことがある
 
 ```mermaid
 flowchart LR

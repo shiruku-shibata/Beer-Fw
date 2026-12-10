@@ -1,10 +1,10 @@
 # MAC アドレスと機器の入れ替え手順
 
-M5StickC Plus2 を交換・追加するときに、どこを書き換えて何を書き込み直せばよいかをまとめる。プログラムを読まなくても作業できるように書いている。
+M5StickC を交換・追加するときに、どこを書き換えて何を書き込み直せばよいかをまとめる。プログラムを読まなくても作業できるように書いている。
 
 ## 結論
 
-- **MAC アドレスは 1 台ごとに違う。** 機種で決まる値ではない。同じ M5StickC Plus2 でも、本体を替えれば MAC は変わる。
+- **MAC アドレスは 1 台ごとに違う。** 機種で決まる値ではない。同じ機種でも、本体を替えれば MAC は変わる。
 - MAC は本体のチップに焼き込まれている。再起動しても、ファームを書き直しても変わらない。
 - このシステムが MAC を使う場所は 2 つある。
 
@@ -78,7 +78,7 @@ flowchart TD
     Q1 -- いいえ --> Q2{"node を<br/>替える・増やす？"}
     Q2 -- はい --> W2["手順 B<br/>node に同じファームを書き込み、<br/>番号を固定したいなら<br/>GATEWAY_NODE_TABLE に足して gateway を書き込み直す"]
     Q2 -- いいえ --> Q3{"PC を替える？"}
-    Q3 -- はい --> W3["MAC の作業は不要<br/>（README の Godot 側の条件だけ確認）"]
+    Q3 -- はい --> W3["MAC の作業は不要<br/>（beer-rhythm がシリアルを直接読めるのは<br/>Apple シリコンの Mac だけ）"]
 ```
 
 ## 手順
@@ -118,7 +118,7 @@ flowchart TD
    pio run -e mug -t upload --upload-port /dev/cu.usbserial-XXXX
    ```
 
-5. node の通常画面が緑の `Send: OK` になること、B ボタンの `To GW:` が新しい AP MAC になっていることを確認する。
+5. node の通常画面が緑の `Send: OK` になること、B ボタンの `To GW:` が新しい AP MAC になっていることを確認する。画面は 10 秒で消えるので、消えていたら B ボタンで点ける（もう一度押すと通常画面に戻る）。
 
 `GATEWAY_NODE_TABLE`（node の対応表）は gateway のファームに入っているので、手順 1 の書き込みでそのまま引き継がれる。表を変える必要はない。
 
@@ -171,7 +171,7 @@ PLATFORMIO_BUILD_FLAGS="-DNODE_ID=2" pio run -e mug -t upload
 | 同上 | gateway の電源が入っていない、遠い | gateway の画面が動いているか確認し、近づける |
 | ゲームで 2 台が同じ番号になる | 両方とも対応表になく、`NODE_ID` が同じ | 手順 B の 3〜5 |
 | gateway の画面に node が出ない・`no data`（赤） | 3 秒以上届いていない | まず node 側の `Send:` を見る |
-| 9 台目の node が無視される | gateway が扱えるのは最大 8 台（`GATEWAY_MAX_NODES`） | 台数を減らすか、`config.h` の値を増やす |
+| 9 台目の node が無視される | gateway が扱えるのは最大 8 台（`GATEWAY_MAX_NODES`） | 使わない node の電源を切って **gateway を再起動する**（gateway は起動後に届いた台数を数え、減らさない）。9 台以上使うなら `config.h` の値を増やす |
 | 起動時に `GATEWAY_NODE_TABLE: duplicate ...` | 表に同じ MAC か同じ番号が 2 回ある | 表を直して gateway を書き込み直す |
 
 ## 変更する場所の一覧
@@ -184,6 +184,6 @@ PLATFORMIO_BUILD_FLAGS="-DNODE_ID=2" pio run -e mug -t upload
 | `GATEWAY_NODE_TABLE` | node の MAC と番号の対応 | gateway |
 | `NODE_ID` | 対応表にない node の番号（既定 1） | その node |
 | `COMM_ESPNOW_CHANNEL` | 無線のチャンネル（既定 1）。node と gateway で同じ値が必要 | node 全台と gateway |
-| `GATEWAY_MAX_NODES` | gateway が同時に扱う node の数（既定 8） | gateway |
+| `GATEWAY_MAX_NODES` | gateway が起動してから受け付ける node の数（既定 8） | gateway |
 
 コードで MAC を扱っているのは `src/core/comm.cpp`（送受信）と `src/app/gateway.cpp`（対応表を引く処理）。上の手順の範囲なら、これらのファイルを触る必要はない。
