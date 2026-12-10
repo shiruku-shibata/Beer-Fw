@@ -121,6 +121,10 @@
 #define COMM_SEND_TIMEOUT_MS    30      // 低電力通信で送信完了を待つ上限 [ms]
 #define COMM_RX_QUEUE_LEN       16      // gateway の受信リングバッファ段数
 
+// 低電力通信で、状態変化の送信が届かなかったときの再送
+#define COMM_EVENT_RETRY_MAX    3       // 再送する回数
+#define COMM_EVENT_RETRY_MS     50      // 再送の間隔 [ms]
+
 // node の送信先（gateway の AP MAC）
 #ifndef COMM_GATEWAY_MAC
 #define COMM_GATEWAY_MAC        {0x00, 0x4B, 0x12, 0xA2, 0x4C, 0x5D}

@@ -175,6 +175,9 @@ bool comm_send(const uint8_t *data, size_t len)
     uint32_t tStart = millis();
     if (!radioUp()) return false;
 
+#if COMM_LOW_POWER
+    s_lastSendOk = false;   // 起動失敗・時間切れのときに前回の結果を残さない
+#endif
     s_sendDone = false;
     bool ok = (esp_now_send(GATEWAY_MAC, data, len) == ESP_OK);
 
