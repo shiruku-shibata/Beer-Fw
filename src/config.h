@@ -63,13 +63,14 @@
 #endif
 
 #define DRINK_PERIOD_MS               20     // 判定周期 [ms]
-#define DRINK_TILT_START_DEG          40     // この角度以上で飲み始め候補 [deg]
-#define DRINK_TILT_END_DEG            30     // この角度未満で飲み終わり [deg]
-#define DRINK_START_HOLD_MS           300    // 飲み始めと判定するまでの継続時間 [ms]
+#define DRINK_TILT_START_DEG          20     // この角度以上で飲み始め候補 [deg]
+#define DRINK_TILT_END_DEG            15     // この角度未満で飲み終わり [deg]
+#define DRINK_START_HOLD_MS           20     // 飲み始めと判定するまでの継続時間 [ms]
 #ifndef DRINK_VIB_CONTINUOUS
 #define DRINK_VIB_CONTINUOUS          1      // 1: 飲んでいる間ずっと振動 / 0: ゴクッのパターンを繰り返す
 #endif
 #define DRINK_CONTINUOUS_STRENGTH     100    // 連続振動の強さ [%]
+#define DRINK_VIB_MAX_MS              10000  // 1 回の「飲んでいる」で振動する上限 [ms]（基準の間違いで電池が切れるまで振動するのを防ぐ）
 #define DRINK_GULP_STRENGTH           100    // ゴクッの強さ [%]
 #define DRINK_GULP_ON1_MS             160    // 「ゴ」の振動時間 [ms]（モーターの立ち上がりに約 50 ms 必要）
 #define DRINK_GULP_GAP_MS             40     // 「ゴ」と「ク」の間 [ms]
@@ -77,7 +78,14 @@
 #define DRINK_GULP_INTERVAL_SLOW_MS   650    // 浅い傾きでのゴクッ間隔 [ms]
 #define DRINK_GULP_INTERVAL_FAST_MS   350    // 90° 傾けたときのゴクッ間隔 [ms]
 #define DRINK_CALIB_SAMPLES           25     // 直立基準を取るサンプル数（× DRINK_PERIOD_MS）
-#define DRINK_FILTER_ALPHA            0.3f   // ローパス係数（小さいほど滑らか・遅い）
+#define DRINK_CALIB_SETTLE_MS         300    // A ボタンを離してから測り始めるまで [ms]（手の揺れを避ける）
+#define DRINK_CALIB_TIMEOUT_MS        10000  // この時間静止しなければ基準の取得をあきらめる [ms]
+#define DRINK_CALIB_STILL_G           0.04f  // 加速度のばらつき（標準偏差）がこれ以下なら静止とみなす [g]
+#define DRINK_CALIB_NORM_MIN_G        0.85f  // 静止時の加速度の大きさの下限 [g]（IMU の個体差を含めて 1 g ± 15 %）
+#define DRINK_CALIB_NORM_MAX_G        1.15f  // 同 上限 [g]
+#define DRINK_CUE_OK_MS               150    // 基準が取れた合図の振動 [ms]
+#define DRINK_CUE_FAIL_MS             800    // 基準が取れなかった合図の振動 [ms]
+#define DRINK_FILTER_ALPHA            0.6f   // ローパス係数（小さいほど滑らか・遅い）
 #define DRINK_STOP_HOLD_MS            1000   // ボタン A をこの時間以上長押しで検出停止 [ms]
 
 #define LOWBAT_PERIOD_MS              1000   // 電池残量の確認周期 [ms]
@@ -113,8 +121,18 @@
 #define COMM_SEND_TIMEOUT_MS    30      // 低電力通信で送信完了を待つ上限 [ms]
 #define COMM_RX_QUEUE_LEN       16      // gateway の受信リングバッファ段数
 
+// 低電力通信で、状態変化の送信が届かなかったときの再送
+#define COMM_EVENT_RETRY_MAX    3       // 再送する回数
+#define COMM_EVENT_RETRY_MS     50      // 再送の間隔 [ms]
+
 // node の送信先（gateway の AP MAC）
-#ifndef COMM_GATEWAY_MAC
+// build_flags で変えるときは数値 1 個で渡す（中かっこはシェルに展開されて壊れるため）:
+//   -DCOMM_GATEWAY_MAC_HEX=0x004B12A24C5D
+#if defined(COMM_GATEWAY_MAC_HEX)
+#define COMM_MAC_BYTE(shift)    (uint8_t)((uint64_t)(COMM_GATEWAY_MAC_HEX) >> (shift))
+#define COMM_GATEWAY_MAC        {COMM_MAC_BYTE(40), COMM_MAC_BYTE(32), COMM_MAC_BYTE(24), \
+                                 COMM_MAC_BYTE(16), COMM_MAC_BYTE(8), COMM_MAC_BYTE(0)}
+#elif !defined(COMM_GATEWAY_MAC)
 #define COMM_GATEWAY_MAC        {0x00, 0x4B, 0x12, 0xA2, 0x4C, 0x5D}
 #endif
 
@@ -148,6 +166,8 @@
 // =============================================
 #define POWER_CHECK_PERIOD_MS   5000
 #define POWER_LOW_PERCENT       15
+#define POWER_LEVEL_SAMPLES     8       // 1 回の測定で平均する読み取り回数
+#define POWER_LEVEL_WINDOW      6       // この回数ぶん（× POWER_CHECK_PERIOD_MS）の最大値を残量とする（振動中の電圧降下を避ける）
 #define POWER_CPU_FREQ_MHZ      80      // CPU クロック [MHz]（WiFi・UART が動く下限）
 #ifndef POWER_LIGHT_SLEEP_ENABLE
 #define POWER_LIGHT_SLEEP_ENABLE 1      // 待ち時間を light sleep にする（通信なし・画面オフ・振動なしのときだけ）
