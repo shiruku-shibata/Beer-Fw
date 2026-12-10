@@ -166,6 +166,8 @@
 // =============================================
 #define POWER_CHECK_PERIOD_MS   5000
 #define POWER_LOW_PERCENT       15
+#define POWER_LEVEL_SAMPLES     8       // 1 回の測定で平均する読み取り回数
+#define POWER_LEVEL_WINDOW      6       // この回数ぶん（× POWER_CHECK_PERIOD_MS）の最大値を残量とする（振動中の電圧降下を避ける）
 #define POWER_CPU_FREQ_MHZ      80      // CPU クロック [MHz]（WiFi・UART が動く下限）
 #ifndef POWER_LIGHT_SLEEP_ENABLE
 #define POWER_LIGHT_SLEEP_ENABLE 1      // 待ち時間を light sleep にする（通信なし・画面オフ・振動なしのときだけ）

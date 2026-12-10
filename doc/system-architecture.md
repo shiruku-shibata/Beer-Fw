@@ -190,6 +190,8 @@ M5StickC Vibration Hat（M5Stack U159、[製品ページ](https://www.switch-sci
 
 設定は `config.h` の `LOWBAT_LOW_PERCENT`、`LOWBAT_ALARM_PERCENT`、`LOWBAT_HYSTERESIS`。gateway 側（PC・Godot）は `battery.low` を見れば交換・充電の合図にできる。
 
+残量は電池電圧から求める。振動中は電圧が下がって低く出るため、直近 30 秒（5 秒 × 6 回）の最大値を使う（`POWER_LEVEL_WINDOW`）。
+
 ## ゲーム: 飲酒検出（ビールジョッキ）
 
 環境 `mug` で有効になるゲーム専用モジュール。M5Stick をジョッキに入れ、飲む動作（持ち上げて手前に傾ける）の間、振動させる（既定は連続振動。ゴクゴクと飲んでいるようなパターンにも切り替えられる）。node 単体で完結し、gateway や PC は不要。
