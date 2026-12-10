@@ -78,7 +78,6 @@ pio run -e mug -t upload                  # ゲーム別（ビールジョッキ
 /
 ├── platformio.ini        # ビルド環境（汎用 node / node_lowpower / gateway、ゲーム別 mug）
 ├── doc/                  # 設計資料
-├── scripts/              # ビルド補助スクリプト
 └── src/
     ├── main.cpp          # setup() / loop()。起動順と呼び出しだけ
     ├── config.h          # コンパイル時設定・モジュール有効/無効
