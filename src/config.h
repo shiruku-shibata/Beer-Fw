@@ -126,7 +126,13 @@
 #define COMM_EVENT_RETRY_MS     50      // 再送の間隔 [ms]
 
 // node の送信先（gateway の AP MAC）
-#ifndef COMM_GATEWAY_MAC
+// build_flags で変えるときは数値 1 個で渡す（中かっこはシェルに展開されて壊れるため）:
+//   -DCOMM_GATEWAY_MAC_HEX=0x004B12A24C5D
+#if defined(COMM_GATEWAY_MAC_HEX)
+#define COMM_MAC_BYTE(shift)    (uint8_t)((uint64_t)(COMM_GATEWAY_MAC_HEX) >> (shift))
+#define COMM_GATEWAY_MAC        {COMM_MAC_BYTE(40), COMM_MAC_BYTE(32), COMM_MAC_BYTE(24), \
+                                 COMM_MAC_BYTE(16), COMM_MAC_BYTE(8), COMM_MAC_BYTE(0)}
+#elif !defined(COMM_GATEWAY_MAC)
 #define COMM_GATEWAY_MAC        {0x00, 0x4B, 0x12, 0xA2, 0x4C, 0x5D}
 #endif
 

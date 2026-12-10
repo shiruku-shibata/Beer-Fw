@@ -85,6 +85,17 @@ flowchart TD
 
 作業の前に、PlatformIO が使える状態にしておく（[README](../README.md) の「ビルド・書き込み」）。ポートは `ls /dev/cu.usbserial*` で確認できる。USB は書き込む 1 台だけを刺すと、取り違えずに済む。
 
+### gateway が 2 組あるとき
+
+`COMM_GATEWAY_MAC` は書き換えない（もう 1 組がつながらなくなる）。組に合わせて環境を選ぶ。
+
+| 組 | gateway の AP MAC | ジョッキに書き込む環境 |
+| --- | --- | --- |
+| 1 組目 | `00:4B:12:A2:4C:5D` | `mug` |
+| 2 組目 | `00:4B:12:A0:9A:5D` | `mug_b` |
+
+書き込んだら、node の B ボタンの `To GW:` が組の AP MAC になっていることを確かめる。2 組目の gateway を替えたときは、`platformio.ini` の `mug_b` の `COMM_GATEWAY_MAC_HEX` を書き換える。
+
 ### 手順 A: gateway を別の本体に替える
 
 1. 新しい本体に gateway を書き込む。

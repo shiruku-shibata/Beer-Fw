@@ -55,6 +55,7 @@ node と gateway は同じデバイス・同じソースツリーを使い、Pla
 | 汎用 | `node_lowpower` | `node` の省電力版。送信時だけ無線を起動し、1 秒ごと＋状態変化時に送る |
 | 汎用 | `gateway` | `-DROLE_GATEWAY`。ゲーム専用を含む全モジュールの JSON 変換を持つ |
 | ゲーム別 | `mug` | ビールジョッキ。`node_lowpower` + 飲酒検出（`-DMODULE_DRINK_ENABLE=1`） |
+| ゲーム別 | `mug_b` | `mug` と同じ。送り先だけ 2 組目の gateway にする（`-DCOMM_GATEWAY_MAC_HEX`） |
 
 ゲーム専用モジュールは `config.h` で `MODULE_GAME_DEFAULT` を既定値にする。node では 0（無効）、gateway では 1（有効）になるため、gateway は 1 種類のビルドでどのゲームの node からも受けられる。
 

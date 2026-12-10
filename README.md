@@ -31,6 +31,7 @@ M5StickC Plus2 を使ったゲーム用の共通ファームウェア。
 | 汎用 | `node_lowpower` | 送信側の省電力版。送信時だけ無線を起動し、1 秒ごと＋状態変化時に送信 |
 | 汎用 | `gateway` | 受信機。全ゲーム共通。受信データを JSON 1 行ずつ USB シリアルへ出力 |
 | ゲーム別 | `mug` | ビールジョッキ（`node_lowpower` + 飲酒検出） |
+| ゲーム別 | `mug_b` | `mug` と同じ。送り先だけ 2 組目の gateway にする |
 
 ```sh
 pio run -e gateway -t upload                                   # 受信機
