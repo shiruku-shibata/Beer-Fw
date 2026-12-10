@@ -42,8 +42,8 @@ node と gateway は同じデバイス・同じソースツリーを使い、Pla
 | platform | espressif32@6.5.0 |
 | board | m5stick-c |
 | framework | arduino |
-| ライブラリ | m5stack/M5StickCPlus2@^1.0.2、m5stack/M5Unified@0.1.12 |
-| ビルド前処理 | scripts/fix_dfrobot.py（依存で入る DFRobot_GP8XXX の `analogWriteResolution` 呼び出しをパッチ） |
+| ライブラリ | m5stack/M5Unified@0.1.12、m5stack/M5GFX@0.3.1 |
+| CI | GitHub Actions（`.github/workflows/build.yml`）が PR ごとに全環境をビルドする |
 | ビルド環境 | 下表 |
 | シリアル | USB。gateway は 1500000 bps、node は 115200 bps（`COMM_SERIAL_BAUD`） |
 
