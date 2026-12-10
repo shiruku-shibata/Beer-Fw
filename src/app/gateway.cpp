@@ -105,6 +105,34 @@ static int findOrAddNode(const uint8_t *mac, uint8_t nodeId)
 }
 
 /**
+ * @brief 違う node が同じ番号で出力されていたら警告する（受け取る側で区別できないため）。
+ *
+ * @param idx 番号が決まった node のインデックス
+ */
+static void warnDuplicateId(int idx)
+{
+    for (int i = 0; i < s_nodeCount; i++) {
+        if (i == idx || s_nodes[i].nodeId != s_nodes[idx].nodeId) continue;
+        char a[18], b[18];
+        comm_mac_to_str(s_nodes[i].mac, a);
+        comm_mac_to_str(s_nodes[idx].mac, b);
+        LOG_W("node %u is used by both %s and %s. Set GATEWAY_NODE_TABLE or NODE_ID", s_nodes[idx].nodeId, a, b);
+    }
+}
+
+/**
+ * @brief 捨てたパケットの警告を出してよいか（ログが埋まらないよう 5 秒に 1 回まで）。
+ */
+static bool dropWarnDue(void)
+{
+    static uint32_t s_lastWarn = 0;
+    uint32_t now = millis();
+    if (s_lastWarn != 0 && now - s_lastWarn < 5000) return false;
+    s_lastWarn = now;
+    return true;
+}
+
+/**
  * @brief 対応表に同じ MAC・同じ番号が 2 回出ていたら警告する。
  */
 static void checkNodeMap(void)
@@ -184,25 +212,23 @@ static void sendJson(const NodeEntry &node, const PacketHeader *hdr, const uint8
  */
 static void handlePacket(const uint8_t *mac, const uint8_t *data, size_t len)
 {
+    char macStr[18];
+    comm_mac_to_str(mac, macStr);
+
     if (len < sizeof(PacketHeader)) {
-        LOG_W("Short packet (%u bytes)", (unsigned)len);
+        if (dropWarnDue()) LOG_W("Short packet (%u bytes) from %s", (unsigned)len, macStr);
         return;
     }
     const PacketHeader *hdr = reinterpret_cast<const PacketHeader *>(data);
     if (hdr->version != PROTOCOL_VERSION) {
-        LOG_W("Protocol mismatch: got v%u, expected v%d", hdr->version, PROTOCOL_VERSION);
+        if (dropWarnDue()) LOG_W("Protocol mismatch from %s: got v%u, expected v%d", macStr, hdr->version, PROTOCOL_VERSION);
         return;
     }
 
     // node_id 0 は gateway 自身の行と区別できないので、対応表に無ければ捨てる（この FW の node は 1〜255）
     if (hdr->node_id == GATEWAY_SELF_NODE_ID) {
-        char macStr[18];
-        comm_mac_to_str(mac, macStr);
         if (lookupMappedId(macStr) == 0) {
-            static uint32_t s_lastWarn = 0;
-            uint32_t now = millis();
-            if (s_lastWarn == 0 || now - s_lastWarn >= 5000) {
-                s_lastWarn = now;
+            if (dropWarnDue()) {
                 LOG_W("Node %s sent node_id %d (reserved for gateway), dropped. Add it to GATEWAY_NODE_TABLE",
                       macStr, GATEWAY_SELF_NODE_ID);
             }
@@ -212,7 +238,7 @@ static void handlePacket(const uint8_t *mac, const uint8_t *data, size_t len)
 
     int idx = findOrAddNode(mac, hdr->node_id);
     if (idx < 0) {
-        LOG_W("Node table full, packet dropped");
+        if (dropWarnDue()) LOG_W("Node table full, packet from %s dropped", macStr);
         return;
     }
 
@@ -221,7 +247,11 @@ static void handlePacket(const uint8_t *mac, const uint8_t *data, size_t len)
         uint16_t gap = (uint16_t)(hdr->seq - node.lastSeq - 1);
         if (gap < 1000) node.lostCount += gap;   // 大きな飛びは node の再起動とみなす
     }
-    node.nodeId  = (node.mappedId != 0) ? node.mappedId : hdr->node_id;
+    uint8_t id = (node.mappedId != 0) ? node.mappedId : hdr->node_id;
+    if (node.nodeId != id) {   // 初めて受信したか、番号を変えて書き込み直された
+        node.nodeId = id;
+        warnDuplicateId(idx);
+    }
     node.lastSeq = hdr->seq;
     node.rxCount++;
     node.lastRxMs = millis();
