@@ -70,6 +70,7 @@
 #define DRINK_VIB_CONTINUOUS          1      // 1: 飲んでいる間ずっと振動 / 0: ゴクッのパターンを繰り返す
 #endif
 #define DRINK_CONTINUOUS_STRENGTH     100    // 連続振動の強さ [%]
+#define DRINK_VIB_MAX_MS              10000  // 1 回の「飲んでいる」で振動する上限 [ms]（基準の間違いで電池が切れるまで振動するのを防ぐ）
 #define DRINK_GULP_STRENGTH           100    // ゴクッの強さ [%]
 #define DRINK_GULP_ON1_MS             160    // 「ゴ」の振動時間 [ms]（モーターの立ち上がりに約 50 ms 必要）
 #define DRINK_GULP_GAP_MS             40     // 「ゴ」と「ク」の間 [ms]
@@ -77,6 +78,13 @@
 #define DRINK_GULP_INTERVAL_SLOW_MS   650    // 浅い傾きでのゴクッ間隔 [ms]
 #define DRINK_GULP_INTERVAL_FAST_MS   350    // 90° 傾けたときのゴクッ間隔 [ms]
 #define DRINK_CALIB_SAMPLES           25     // 直立基準を取るサンプル数（× DRINK_PERIOD_MS）
+#define DRINK_CALIB_SETTLE_MS         300    // A ボタンを離してから測り始めるまで [ms]（手の揺れを避ける）
+#define DRINK_CALIB_TIMEOUT_MS        10000  // この時間静止しなければ基準の取得をあきらめる [ms]
+#define DRINK_CALIB_STILL_G           0.04f  // 加速度のばらつき（標準偏差）がこれ以下なら静止とみなす [g]
+#define DRINK_CALIB_NORM_MIN_G        0.85f  // 静止時の加速度の大きさの下限 [g]（IMU の個体差を含めて 1 g ± 15 %）
+#define DRINK_CALIB_NORM_MAX_G        1.15f  // 同 上限 [g]
+#define DRINK_CUE_OK_MS               150    // 基準が取れた合図の振動 [ms]
+#define DRINK_CUE_FAIL_MS             800    // 基準が取れなかった合図の振動 [ms]
 #define DRINK_FILTER_ALPHA            0.6f   // ローパス係数（小さいほど滑らか・遅い）
 #define DRINK_STOP_HOLD_MS            1000   // ボタン A をこの時間以上長押しで検出停止 [ms]
 

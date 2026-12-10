@@ -6,8 +6,10 @@
  *
  * 【操作】ボタン A
  * - 起動直後は停止中。A を押して離すと、その時の静止姿勢を「直立」の基準にして検出を始める。
- *   ジョッキを机に置いた状態で押すこと。
+ *   ジョッキを机に置いた状態で押すこと。静止するまで測り直し、取れたら短く、
+ *   DRINK_CALIB_TIMEOUT_MS 以内に取れなければ長く振動する（取れなければ前の基準に戻る。なければ停止）。
  * - 検出中に A を短く押すと基準を取り直す。DRINK_STOP_HOLD_MS 以上長押しすると停止。
+ *   ただし画面が消えているときの短押しは、画面を点けるだけ（手に持ったまま基準を取り直さないため）。
  *
  * 【検出】
  * - 基準からの傾きが DRINK_TILT_START_DEG を DRINK_START_HOLD_MS 続いたら飲み始め、
@@ -17,6 +19,7 @@
  * 【振動】DRINK_VIB_CONTINUOUS = 1（既定）は飲んでいる間ずっと振動する。
  *        0 は 1 回の「ゴクッ」= GULP_PATTERN のパルス列を繰り返す。傾きが深いほど間隔が短くなる。
  *        ゴクッ回数はどちらでも同じ間隔で数える。
+ *        DRINK_VIB_MAX_MS を超えたら振動だけ止める（active とゴクッ回数はそのまま）。
  *
  * 【依存】accel（傾き）、vibration（振動）
  * 【送信データ】DrinkPayload 4 バイト
@@ -30,6 +33,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "core/display.h"
 #include "core/log.h"
 #include "core/protocol.h"
 #include "modules/accel.h"
@@ -37,10 +41,14 @@
 #include "modules/vibration.h"
 
 typedef struct __attribute__((packed)) {
-    uint8_t  flags;      // bit0 = 飲んでいる、bit1 = 検出中（A ボタンで開始済み）
+    uint8_t  flags;      // DRINK_FLAG_*
     uint8_t  tilt_deg;   // 基準からの傾き [deg]
     uint16_t gulps;      // 起動からの累計ゴクッ回数
 } DrinkPayload;
+
+#define DRINK_FLAG_ACTIVE      0x01   // 飲んでいる
+#define DRINK_FLAG_ARMED       0x02   // 検出中（基準が取れている）
+#define DRINK_FLAG_CALIBRATING 0x04   // 基準を取得中
 
 // =============================================
 // ゴクッ 1 回分の振動パターン（ゴ・ク の 2 打）
@@ -69,26 +77,44 @@ static DrinkState s_state = ST_STOPPED;
 static float    s_ref[3]       = {0, 0, 1};   // 直立時の重力方向（単位ベクトル）
 static float    s_filt[3]      = {0, 0, 0};   // ローパス後の加速度
 static float    s_calibSum[3]  = {0, 0, 0};
+static float    s_calibSqSum   = 0;           // |a|^2 の合計（ばらつきの計算用）
 static uint16_t s_calibCount   = 0;
+static uint32_t s_calibStartMs = 0;
+static bool     s_hasRef       = false;       // 基準を 1 度でも取れたか
 static float    s_tiltDeg      = 0;
 
 // 遷移・振動タイミング
 static uint32_t s_tiltSinceMs  = 0;
 static uint32_t s_nextPulseMs  = 0;
 static size_t   s_pulseIndex   = 0;
+static uint32_t s_drinkStartMs = 0;           // 飲み始めた時刻（振動の上限用）
 static uint16_t s_gulps        = 0;
 static bool     s_prevBtn      = false;
 static uint32_t s_btnDownMs    = 0;
+static bool     s_btnWakeOnly  = false;       // この押下は画面の点灯だけに使う
 static bool     s_event        = false;   // 状態が変わった（すぐ送る）
 
 /**
- * @brief 直立基準の取り直しを始める。
+ * @brief 基準の測定値を捨てて、最初から測り直す。
  */
-static void startCalibration(void)
+static void resetCalibWindow(void)
 {
-    s_state      = ST_CALIBRATING;
     s_calibCount = 0;
+    s_calibSqSum = 0;
     memset(s_calibSum, 0, sizeof(s_calibSum));
+}
+
+/**
+ * @brief 直立基準の取り直しを始める。
+ *
+ * @param now 現在時刻 [ms]
+ */
+static void startCalibration(uint32_t now)
+{
+    s_state        = ST_CALIBRATING;
+    s_event        = true;   // 飲んでいる途中なら「飲み終わり」をすぐ送る
+    s_calibStartMs = now;
+    resetCalibWindow();
     vibration_stop();
     LOG_I("Drink: calibrating... keep the mug upright and still");
 }
@@ -98,8 +124,9 @@ static void startCalibration(void)
  */
 static void stopDetection(void)
 {
-    s_state = ST_STOPPED;
-    s_event = true;
+    s_state  = ST_STOPPED;
+    s_hasRef = false;   // 止めている間に M5Stick を入れ直すことがあるので、前の基準は使わない
+    s_event  = true;
     vibration_stop();
     LOG_I("Drink: stopped (press A to start)");
 }
@@ -110,12 +137,15 @@ static void stopDetection(void)
 static void handleButton(uint32_t now)
 {
     bool btn = M5.BtnA.isPressed();
-    if (btn && !s_prevBtn) s_btnDownMs = now;
+    if (btn && !s_prevBtn) {
+        s_btnDownMs   = now;
+        s_btnWakeOnly = (s_state != ST_STOPPED) && display_woke_from_off();
+    }
     if (!btn && s_prevBtn) {
         if (now - s_btnDownMs >= DRINK_STOP_HOLD_MS) {
             stopDetection();
-        } else {
-            startCalibration();   // 停止中なら開始、検出中なら基準の取り直し
+        } else if (!s_btnWakeOnly) {
+            startCalibration(now);   // 停止中なら開始、検出中なら基準の取り直し
         }
     }
     s_prevBtn = btn;
@@ -155,7 +185,7 @@ static void runGulp(uint32_t now)
     if ((int32_t)(now - s_nextPulseMs) < 0) return;
 
     const Pulse &p = GULP_PATTERN[s_pulseIndex];
-    vibration_start(p.strength, p.on_ms);
+    if (now - s_drinkStartMs < DRINK_VIB_MAX_MS) vibration_start(p.strength, p.on_ms);
 
     if (s_pulseIndex == 0) s_gulps++;
 
@@ -173,11 +203,61 @@ static void runGulp(uint32_t now)
  */
 static void runContinuous(uint32_t now)
 {
-    if (!vibration_is_active()) vibration_start(DRINK_CONTINUOUS_STRENGTH, 0);   // 電池警報が明けたら再開する
+    if (now - s_drinkStartMs >= DRINK_VIB_MAX_MS) {
+        if (vibration_is_active()) vibration_stop();
+    } else if (!vibration_is_active()) {
+        vibration_start(DRINK_CONTINUOUS_STRENGTH, 0);   // 電池警報が明けたら再開する
+    }
 
     if ((int32_t)(now - s_nextPulseMs) < 0) return;
     s_gulps++;
     s_nextPulseMs = now + GULP_CYCLE_MS + gulpInterval(s_tiltDeg);
+}
+
+/**
+ * @brief 直立基準の取得を進める。静止した 0.5 秒が取れたら検出を始める。
+ *
+ * @param now 現在時刻 [ms]
+ * @param a   加速度 [g]（フィルタ前）
+ */
+static void runCalibration(uint32_t now, const float *a)
+{
+    if (now - s_calibStartMs < DRINK_CALIB_SETTLE_MS) return;
+
+    for (int i = 0; i < 3; i++) {
+        s_calibSum[i] += a[i];
+        s_calibSqSum  += a[i] * a[i];
+    }
+    if (++s_calibCount < DRINK_CALIB_SAMPLES) return;
+
+    float mean[3];
+    for (int i = 0; i < 3; i++) mean[i] = s_calibSum[i] / s_calibCount;
+    float norm2 = mean[0] * mean[0] + mean[1] * mean[1] + mean[2] * mean[2];
+    float norm  = sqrtf(norm2);
+    float var   = s_calibSqSum / s_calibCount - norm2;   // 平均からのずれの 2 乗平均
+    float dev   = (var > 0) ? sqrtf(var) : 0;
+    resetCalibWindow();
+
+    if (dev <= DRINK_CALIB_STILL_G && norm >= DRINK_CALIB_NORM_MIN_G && norm <= DRINK_CALIB_NORM_MAX_G) {
+        for (int i = 0; i < 3; i++) {
+            s_ref[i]  = mean[i] / norm;
+            s_filt[i] = mean[i];
+        }
+        s_hasRef = true;
+        s_state  = ST_IDLE;
+        s_event  = true;
+        vibration_start(DRINK_CONTINUOUS_STRENGTH, DRINK_CUE_OK_MS);
+        LOG_I("Drink: upright = (%.2f, %.2f, %.2f) dev=%.3f g", s_ref[0], s_ref[1], s_ref[2], dev);
+        return;
+    }
+
+    LOG_I("Drink: not still (dev=%.3f g, norm=%.2f g), retrying", dev, norm);
+    if (now - s_calibStartMs < DRINK_CALIB_TIMEOUT_MS) return;
+
+    s_state = s_hasRef ? ST_IDLE : ST_STOPPED;
+    s_event = true;
+    vibration_start(DRINK_CONTINUOUS_STRENGTH, DRINK_CUE_FAIL_MS);
+    LOG_W("Drink: calibration failed, %s", s_hasRef ? "keeping the previous reference" : "stopped");
 }
 
 // =============================================
@@ -214,22 +294,7 @@ static void drink_update(void)
 
     // ---- 直立基準の取得 ----
     if (s_state == ST_CALIBRATING) {
-        for (int i = 0; i < 3; i++) s_calibSum[i] += a[i];
-        if (++s_calibCount < DRINK_CALIB_SAMPLES) return;
-
-        float n = sqrtf(s_calibSum[0] * s_calibSum[0] + s_calibSum[1] * s_calibSum[1]
-                        + s_calibSum[2] * s_calibSum[2]);
-        if (n < 0.1f) {
-            startCalibration();
-            return;
-        }
-        for (int i = 0; i < 3; i++) {
-            s_ref[i]  = s_calibSum[i] / n;
-            s_filt[i] = s_calibSum[i] / s_calibCount;
-        }
-        s_state = ST_IDLE;
-        s_event = true;
-        LOG_I("Drink: upright = (%.2f, %.2f, %.2f)", s_ref[0], s_ref[1], s_ref[2]);
+        runCalibration(now, a);
         return;
     }
 
@@ -252,6 +317,7 @@ static void drink_update(void)
             s_event       = true;
             s_pulseIndex  = 0;
             s_nextPulseMs = now;
+            s_drinkStartMs = now;
             LOG_I("Drink: start (tilt %.0f deg)", s_tiltDeg);
         }
         break;
@@ -293,7 +359,10 @@ static size_t drink_encode(uint8_t *buf, size_t cap)
 {
     if (cap < sizeof(DrinkPayload)) return 0;
     DrinkPayload p;
-    p.flags    = (s_state == ST_DRINKING ? 0x01 : 0) | (s_state != ST_STOPPED ? 0x02 : 0);
+    p.flags    = 0;
+    if (s_state == ST_DRINKING) p.flags |= DRINK_FLAG_ACTIVE;
+    if (s_state == ST_CALIBRATING) p.flags |= DRINK_FLAG_CALIBRATING;
+    else if (s_state != ST_STOPPED) p.flags |= DRINK_FLAG_ARMED;
     p.tilt_deg = (uint8_t)(s_tiltDeg + 0.5f);
     p.gulps    = s_gulps;
     memcpy(buf, &p, sizeof(p));
@@ -309,19 +378,20 @@ static int drink_to_json(const uint8_t *data, size_t len, char *out, size_t cap)
     DrinkPayload p;
     memcpy(&p, data, sizeof(p));
     return snprintf(out, cap, "\"drink\":{\"armed\":%u,\"active\":%u,\"tilt\":%u,\"gulps\":%u}",
-                    (p.flags >> 1) & 1, p.flags & 1, p.tilt_deg, p.gulps);
+                    (p.flags & DRINK_FLAG_ARMED) ? 1 : 0, (p.flags & DRINK_FLAG_ACTIVE) ? 1 : 0, p.tilt_deg, p.gulps);
 }
 
 /**
- * @brief [Module.to_text] 受信データを LCD 用の 1 行にする（停止中は "PRESS A"）。
+ * @brief [Module.to_text] 受信データを LCD 用の 1 行にする（停止中は "PRESS A"、基準の取得中は "HOLD STILL"）。
  */
 static int drink_to_text(const uint8_t *data, size_t len, char *out, size_t cap)
 {
     if (len != sizeof(DrinkPayload)) return 0;
     DrinkPayload p;
     memcpy(&p, data, sizeof(p));
-    if (!(p.flags & 0x02)) return snprintf(out, cap, "PRESS A\n");
-    return snprintf(out, cap, "%s %3udeg #%u\n", (p.flags & 0x01) ? "GOKU" : "----", p.tilt_deg, p.gulps);
+    if (p.flags & DRINK_FLAG_CALIBRATING) return snprintf(out, cap, "HOLD STILL\n");
+    if (!(p.flags & DRINK_FLAG_ARMED))    return snprintf(out, cap, "PRESS A\n");
+    return snprintf(out, cap, "%s %3udeg #%u\n", (p.flags & DRINK_FLAG_ACTIVE) ? "GOKU" : "----", p.tilt_deg, p.gulps);
 }
 
 extern const Module module_drink;
