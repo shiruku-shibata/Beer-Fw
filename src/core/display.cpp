@@ -130,7 +130,7 @@ void display_footer(void)
 }
 
 /**
- * @brief 致命的エラー。画面を点灯して赤背景にメッセージを出し、停止する（復帰しない）。
+ * @brief 致命的エラー。画面を点灯して赤背景にメッセージを 10 秒出し、再起動する（呼び出し元には戻らない）。
  *
  * @param message 表示するメッセージ
  */
@@ -143,5 +143,6 @@ void display_fatal(const char *message)
     M5.Display.setTextSize(2);
     M5.Display.setTextColor(TFT_WHITE, TFT_RED);
     M5.Display.println(message);
-    while (true) { delay(1000); }
+    delay(10000);
+    ESP.restart();
 }

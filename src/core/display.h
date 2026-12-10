@@ -68,7 +68,7 @@ void display_print(const char *text, uint8_t size, uint16_t color);
 void display_footer(void);
 
 /**
- * @brief 赤画面にメッセージを出して停止する。復帰しない。
+ * @brief 赤画面にメッセージを 10 秒出して再起動する。呼び出し元には戻らない。
  *
  * @param message 表示するメッセージ
  */

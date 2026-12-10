@@ -107,6 +107,7 @@ static bool radioUp(void)
 
     if (esp_now_init() != ESP_OK) {
         LOG_E("ESP-NOW init failed");
+        esp_wifi_stop();
         return false;
     }
     esp_now_register_send_cb(onDataSent);
@@ -118,6 +119,7 @@ static bool radioUp(void)
     if (esp_now_add_peer(&peer) != ESP_OK) {
         LOG_E("Failed to add gateway peer");
         esp_now_deinit();
+        esp_wifi_stop();
         return false;
     }
 
@@ -173,11 +175,11 @@ bool comm_send(const uint8_t *data, size_t len)
 {
     if (len == 0 || len > PROTOCOL_MAX_PAYLOAD) return false;
     uint32_t tStart = millis();
-    if (!radioUp()) return false;
-
 #if COMM_LOW_POWER
     s_lastSendOk = false;   // 起動失敗・時間切れのときに前回の結果を残さない
 #endif
+    if (!radioUp()) return false;
+
     s_sendDone = false;
     bool ok = (esp_now_send(GATEWAY_MAC, data, len) == ESP_OK);
 

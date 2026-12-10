@@ -38,10 +38,10 @@ void system_update(void)
 {
     M5.update();
 
-    uint32_t now = millis();
     if (M5.BtnA.wasPressed() || M5.BtnB.wasPressed()) {
         display_wake();
     }
+    uint32_t now = millis();   // display_wake() が記録する時刻より後に取る（差が負になるとすぐ消灯する）
     display_update(now);
     power_update(now);
 }
