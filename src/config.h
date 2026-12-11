@@ -129,15 +129,16 @@
 // build_flags で変えるときは数値 1 個で渡す（中かっこはシェルに展開されて壊れるため）:
 //   -DCOMM_GATEWAY_MAC_HEX=0x004B12A24C5D
 #if defined(COMM_GATEWAY_MAC_HEX)
-#define COMM_MAC_BYTE(shift)    (uint8_t)((uint64_t)(COMM_GATEWAY_MAC_HEX) >> (shift))
-#define COMM_GATEWAY_MAC        {COMM_MAC_BYTE(40), COMM_MAC_BYTE(32), COMM_MAC_BYTE(24), \
-                                 COMM_MAC_BYTE(16), COMM_MAC_BYTE(8), COMM_MAC_BYTE(0)}
+#define COMM_GATEWAY_MAC        COMM_HEX_TO_MAC(COMM_GATEWAY_MAC_HEX)
 #elif !defined(COMM_GATEWAY_MAC)
 #define COMM_GATEWAY_MAC        {0x00, 0x4B, 0x12, 0xA2, 0x4C, 0x5D}
 #endif
 
 // node の識別番号（1〜255）。個体ごとに build_flags で上書きする
 #ifndef NODE_ID
+#define COMM_HEX_TO_MAC(hex)    {(uint8_t)((uint64_t)(hex) >> 40), (uint8_t)((uint64_t)(hex) >> 32), \
+                                 (uint8_t)((uint64_t)(hex) >> 24), (uint8_t)((uint64_t)(hex) >> 16), \
+                                 (uint8_t)((uint64_t)(hex) >> 8), (uint8_t)(hex)}
 #define NODE_ID                 1
 #endif
 
@@ -146,6 +147,10 @@
 // gateway の node 対応表（MAC → JSON の "node" 番号 1〜255）
 // 表にある node は、書き込み時の NODE_ID に関係なくこの番号で出力する。
 // 表にない node は NODE_ID のまま出力し、追加用の 1 行をログに出す。
+// 予備の gateway に、壊れた gateway の AP MAC を名乗らせる（node を書き込み直さずに交換できる）。
+// gateway の書き込み時に build_flags で渡す: -DGATEWAY_AP_MAC_HEX=0x004B12A24C5D
+// 同じ MAC の gateway を 2 台同時に動かさないこと。
+
 // MAC は node の B ボタンで出る My MAC（= STA MAC）。gateway のログにも出る。
 #ifndef GATEWAY_NODE_TABLE
 #define GATEWAY_NODE_TABLE \
@@ -217,6 +222,9 @@
 #if MODULE_LOWBAT_ENABLE && !MODULE_VIBRATION_ENABLE
 #error "MODULE_LOWBAT_ENABLE には MODULE_VIBRATION_ENABLE が必要です"
 #endif
-#if DRINK_TILT_END_DEG >= DRINK_TILT_START_DEG
-#error "DRINK_TILT_END_DEG は DRINK_TILT_START_DEG より小さくしてください"
+#if DRINK_TILT_END_PERCENT >= 100
+#error "DRINK_TILT_END_PERCENT は 100 より小さくしてください"
+#endif
+#if defined(GATEWAY_AP_MAC_HEX) && ((GATEWAY_AP_MAC_HEX) & 0xFF) == 0
+#error "GATEWAY_AP_MAC_HEX の末尾が 00 の MAC は使えません"
 #endif

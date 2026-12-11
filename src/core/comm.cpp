@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_system.h>
 #include <esp_now.h>
 #include <stdio.h>
 #include <string.h>
@@ -256,6 +257,12 @@ static void onDataReceived(const uint8_t *mac, const uint8_t *data, int len)
  */
 bool comm_init(void)
 {
+#ifdef GATEWAY_AP_MAC_HEX
+    // 基本の MAC を変えて、AP MAC（= 基本 + 1）を指定の値にする。WiFi の初期化より前に行う
+    static const uint8_t BASE_MAC[6] = COMM_HEX_TO_MAC((GATEWAY_AP_MAC_HEX) - 1);
+    if (esp_base_mac_addr_set(BASE_MAC) != ESP_OK) LOG_E("Failed to override MAC");
+#endif
+
     // AP モードで起動（ESP-NOW 安定動作のため）
     WiFi.mode(WIFI_AP);
     WiFi.softAP("ESPNOW-RX", nullptr, COMM_ESPNOW_CHANNEL, 1);  // 隠し AP

@@ -96,6 +96,22 @@ flowchart TD
 
 書き込んだら、node の B ボタンの `To GW:` が組の AP MAC になっていることを確かめる。2 組目の gateway を替えたときは、`platformio.ini` の `mug_b` の `COMM_GATEWAY_MAC_HEX` を書き換える。
 
+### 会場で gateway が壊れたとき（応急）
+
+予備の本体に、壊れた gateway の AP MAC を名乗らせる。**node は書き込み直さなくてよい。**
+
+1. 壊れた gateway の電源を切る。**同じ MAC の gateway を 2 台同時に動かさない**（データがどちらに届くか分からなくなる）。
+2. 予備の本体に、壊れた gateway の AP MAC を付けて書き込む。`:` を取って `0x` を付ける。
+
+   ```sh
+   # 壊れた gateway の AP MAC が 00:4B:12:A2:4C:5D のとき
+   PLATFORMIO_BUILD_FLAGS="-DGATEWAY_AP_MAC_HEX=0x004B12A24C5D" pio run -e gateway -t upload
+   ```
+
+3. 起動画面の AP MAC が、指定した値になっていることを確かめる。
+
+元に戻すときは、指定なしで gateway を書き込み直す。書き込み済みの node が画面に出す `To GW:` を見れば、壊れて起動しない gateway の MAC も分かる。
+
 ### 手順 A: gateway を別の本体に替える
 
 1. 新しい本体に gateway を書き込む。
