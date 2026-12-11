@@ -63,6 +63,7 @@ gateway の通常画面には、上から gateway 自身の加速度、node ご�
 | 飲酒判定の行 | 意味 |
 | --- | --- |
 | `N1 PRESS A` | node 1 は検出前（node の A ボタンで開始） |
+| `N1 SENS 3/5 20deg` | 感度を切り替えた（B ボタンの長押し） |
 | `N1 HOLD STILL` | 姿勢の基準を取得中（ジョッキを動かさない） |
 | `N1 ----  3deg #12` | 検出中・飲んでいない（傾き 3°、ゴクッ累計 12 回） |
 | `N1 GOKU  52deg #12`（黄） | 飲んでいる |
@@ -88,8 +89,18 @@ gateway の通常画面には、上から gateway 自身の加速度、node ご�
 1. ジョッキを机にまっすぐ置き、A ボタンを押して離す。動かさずに待つ（約 1 秒）
    - 短い振動: 姿勢の基準が取れて、検出が始まった
    - 長い振動: 10 秒待っても静止しなかった。置き直してもう一度 A ボタンを押す
-2. 飲む（傾ける）と振動する。傾けたままでも 10 秒で振動は止まる
+2. 飲む（傾ける）と振動する。傾けたままでも 5 秒で振動は止まる
+   - 次の一口は、少し（25° くらい）戻してから傾け直せばよい。元の位置まで戻さなくてよい
 3. A ボタン短押しで基準の取り直し、1 秒以上の長押しで停止。画面が消えているときの短押しは、画面を点けるだけ（もう一度押すと取り直す）
+4. B ボタンを 1 秒長押しすると、感度が 1 段階変わる（下の表。5 の次は 1）。本体に保存され、電源を切っても残る
+
+| 感度（画面の表示） | 飲み始めの角度 |
+| --- | --- |
+| `SENS 1/5 10deg` | 10°（一番ゆるい） |
+| `SENS 2/5 15deg` | 15° |
+| `SENS 3/5 20deg` | 20°（最初の設定） |
+| `SENS 4/5 30deg` | 30° |
+| `SENS 5/5 40deg` | 40°（一番きつい） |
 
 ## 受信データ（Godot・PC 側向け）
 
@@ -182,7 +193,7 @@ func _on_gateway(data: Dictionary) -> void:
 | `gyro.x` / `gyro.y` / `gyro.z` | float | gateway の行（`node` = 0）だけ。内蔵 IMU の角速度 [deg/s]（±2000）。補正なしの生の値で、Sensor Test App の gX/gY/gZ と同じ単位・向き |
 | `vibration` | int | 今の振動の強さ（0〜100 [%]）。0 なら止まっている |
 | `drink.armed` | 0 / 1 | 1 = 検出中（A ボタンを押して、姿勢の基準が取れている）。0 のときは他の `drink` の値を使わない |
-| `drink.active` | 0 / 1 | 1 = 飲んでいる。20° 以上の傾きが 0.02 秒（判定 1 回分）続くと 1、15° 未満に戻ると 0 |
+| `drink.active` | 0 / 1 | 1 = 飲んでいる。感度の角度（既定 20°）以上の傾きが 0.02 秒（判定 1 回分）続くと 1。その 75 %（既定 15°）未満に戻るか、一番深い傾きから 25° 戻ると 0 |
 | `drink.tilt` | int | 直立の基準からの傾き [deg]。方向は区別しない |
 | `drink.gulps` | int | 「ゴクッ」の回数の累計（連続振動のときも同じ間隔で数える）。node の再起動で 0 に戻る |
 | `battery.level` | int | 電池残量 [%]。取得できないときは負の値 |
@@ -201,8 +212,8 @@ func _on_gateway(data: Dictionary) -> void:
 
 ## ドキュメント
 
+- [doc/exhibition-checklist.md](doc/exhibition-checklist.md) — 展示の準備・当日の確認と、困ったときの対処
 - [doc/mac-address-guide.md](doc/mac-address-guide.md) — MAC アドレスの仕組みと、gateway・node を交換・追加するときの手順
 - [doc/system-architecture.md](doc/system-architecture.md) — システム構成・ビルド環境・通信プロトコル・各機能の仕様
 - [doc/gateway-accel.md](doc/gateway-accel.md) — gateway 自身の加速度・角速度（`node` = 0 の行）の仕様と設計判断
 - [doc/fw-structure-proposal.md](doc/fw-structure-proposal.md) — ファイル構成の設計意図、モジュールの追加手順
-- [doc/exhibition-checklist.md](doc/exhibition-checklist.md) — 展示の準備・当日の確認と、困ったときの対処

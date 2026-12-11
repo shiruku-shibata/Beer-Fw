@@ -11,9 +11,13 @@
  * - 検出中に A を短く押すと基準を取り直す。DRINK_STOP_HOLD_MS 以上長押しすると停止。
  *   ただし画面が消えているときの短押しは、画面を点けるだけ（手に持ったまま基準を取り直さないため）。
  *
+ * 【操作】ボタン B の長押し（DRINK_SENS_HOLD_MS）で感度を切り替える。本体に保存し、電源を切っても残る。
+ *
  * 【検出】
- * - 基準からの傾きが DRINK_TILT_START_DEG を DRINK_START_HOLD_MS 続いたら飲み始め、
- *   DRINK_TILT_END_DEG を下回ったら飲み終わり（ヒステリシス）。
+ * - 基準からの傾きが感度の角度（DRINK_SENS_LEVELS）以上を DRINK_START_HOLD_MS 続いたら飲み始め、
+ *   その DRINK_TILT_END_PERCENT を下回ったら飲み終わり（ヒステリシス）。
+ * - 一番深い傾きから DRINK_RETURN_DEG 戻っても飲み終わり。そこから DRINK_RETIP_DEG 傾け直せば
+ *   次の飲み始めになる（元の位置まで戻さなくてよい）。
  * - 傾きの方向は問わない（M5Stick の入れ向きに依存しないため）。
  *
  * 【振動】DRINK_VIB_CONTINUOUS = 1（既定）は飲んでいる間ずっと振動する。
@@ -30,6 +34,7 @@
 #if MODULE_DRINK_ENABLE
 
 #include <M5Unified.h>
+#include <Preferences.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -49,6 +54,8 @@ typedef struct __attribute__((packed)) {
 #define DRINK_FLAG_ACTIVE      0x01   // 飲んでいる
 #define DRINK_FLAG_ARMED       0x02   // 検出中（基準が取れている）
 #define DRINK_FLAG_CALIBRATING 0x04   // 基準を取得中
+#define DRINK_FLAG_SENS        0x08   // 感度を切り替えた直後（画面に感度を出す）
+#define DRINK_SENS_SHIFT       4      // bit4〜6 = 感度（DRINK_SENS_LEVELS の位置）
 
 // =============================================
 // ゴクッ 1 回分の振動パターン（ゴ・ク の 2 打）
@@ -69,7 +76,8 @@ static constexpr uint32_t GULP_CYCLE_MS = DRINK_GULP_ON1_MS + DRINK_GULP_GAP_MS 
 // =============================================
 // 状態
 // =============================================
-typedef enum { ST_STOPPED, ST_CALIBRATING, ST_IDLE, ST_TILTING, ST_DRINKING } DrinkState;
+// ST_LOWERED = 飲み終わったが、まだ元の位置までは戻していない
+typedef enum { ST_STOPPED, ST_CALIBRATING, ST_IDLE, ST_TILTING, ST_DRINKING, ST_LOWERED } DrinkState;
 
 static DrinkState s_state = ST_STOPPED;
 
@@ -82,12 +90,27 @@ static uint16_t s_calibCount   = 0;
 static uint32_t s_calibStartMs = 0;
 static bool     s_hasRef       = false;       // 基準を 1 度でも取れたか
 static float    s_tiltDeg      = 0;
+static float    s_tiltSlow     = 0;           // ゆっくりした傾き（s_peakDeg 用）
+static float    s_peakDeg      = 0;           // 飲んでいる間の一番深い傾き
+static float    s_valleyDeg    = 0;           // 戻している間の一番浅い傾き
+
+// 感度
+static const uint8_t SENS_LEVELS[] = DRINK_SENS_LEVELS;
+static constexpr uint8_t SENS_COUNT = sizeof(SENS_LEVELS) / sizeof(SENS_LEVELS[0]);
+static_assert(SENS_COUNT <= 8 && DRINK_SENS_DEFAULT < SENS_COUNT, "DRINK_SENS_* が不正です");
+static uint8_t  s_sens         = DRINK_SENS_DEFAULT;
+static bool     s_sensShow     = false;
+static uint32_t s_sensShownMs  = 0;
+static bool     s_prevBtnB     = false;
+static bool     s_btnBDone     = false;       // この長押しは処理済み
+static uint32_t s_btnBDownMs   = 0;
 
 // 遷移・振動タイミング
 static uint32_t s_tiltSinceMs  = 0;
 static uint32_t s_nextPulseMs  = 0;
 static size_t   s_pulseIndex   = 0;
 static uint32_t s_drinkStartMs = 0;           // 飲み始めた時刻（振動の上限用）
+static uint8_t  s_vibStrength  = 0;           // 連続振動に最後に指定した強さ
 static uint16_t s_gulps        = 0;
 static bool     s_prevBtn      = false;
 static uint32_t s_btnDownMs    = 0;
@@ -152,6 +175,52 @@ static void handleButton(uint32_t now)
 }
 
 /**
+ * @brief 飲み始めの角度 [deg]。
+ */
+static float startDeg(void)
+{
+    return SENS_LEVELS[s_sens];
+}
+
+/**
+ * @brief 飲み終わりの角度 [deg]。
+ */
+static float endDeg(void)
+{
+    return startDeg() * DRINK_TILT_END_PERCENT / 100.0f;
+}
+
+/**
+ * @brief ボタン B の長押しで感度を 1 段階切り替え、本体に保存する。
+ */
+static void handleSensButton(uint32_t now)
+{
+    bool btn = M5.BtnB.isPressed();
+    if (btn && !s_prevBtnB) {
+        s_btnBDownMs = now;
+        s_btnBDone   = false;
+    }
+    if (btn && !s_btnBDone && now - s_btnBDownMs >= DRINK_SENS_HOLD_MS) {
+        s_btnBDone    = true;
+        s_sens        = (s_sens + 1) % SENS_COUNT;
+        s_sensShow    = true;
+        s_sensShownMs = now;
+        s_event       = true;
+
+        Preferences prefs;
+        if (prefs.begin("drink", false)) {
+            prefs.putUChar("sens", s_sens);
+            prefs.end();
+        }
+        if (s_state != ST_DRINKING) vibration_start(100, DRINK_CUE_OK_MS);
+        LOG_I("Drink: sensitivity %u/%u (start %u deg)", s_sens + 1, SENS_COUNT, SENS_LEVELS[s_sens]);
+    }
+    s_prevBtnB = btn;
+
+    if (s_sensShow && now - s_sensShownMs >= DRINK_SENS_SHOW_MS) s_sensShow = false;
+}
+
+/**
  * @brief 加速度ベクトルと基準のなす角 [deg] を求める。
  */
 static float angleFromRef(const float *a)
@@ -170,7 +239,7 @@ static float angleFromRef(const float *a)
  */
 static uint32_t gulpInterval(float tilt)
 {
-    float r = (tilt - DRINK_TILT_START_DEG) / (90.0f - DRINK_TILT_START_DEG);
+    float r = (tilt - startDeg()) / (90.0f - startDeg());
     if (r < 0) r = 0;
     if (r > 1) r = 1;
     return DRINK_GULP_INTERVAL_SLOW_MS
@@ -203,10 +272,15 @@ static void runGulp(uint32_t now)
  */
 static void runContinuous(uint32_t now)
 {
-    if (now - s_drinkStartMs >= DRINK_VIB_MAX_MS) {
+    uint32_t elapsed = now - s_drinkStartMs;
+    if (elapsed >= DRINK_VIB_MAX_MS) {
         if (vibration_is_active()) vibration_stop();
-    } else if (!vibration_is_active()) {
-        vibration_start(DRINK_CONTINUOUS_STRENGTH, 0);   // 電池警報が明けたら再開する
+    } else {
+        uint8_t strength = (elapsed < DRINK_VIB_KICK_MS) ? 100 : DRINK_CONTINUOUS_STRENGTH;
+        if (!vibration_is_active() || s_vibStrength != strength) {   // 止まっていれば再開する（電池警報が明けたときなど）
+            vibration_start(strength, 0);
+            s_vibStrength = strength;
+        }
     }
 
     if ((int32_t)(now - s_nextPulseMs) < 0) return;
@@ -246,7 +320,7 @@ static void runCalibration(uint32_t now, const float *a)
         s_hasRef = true;
         s_state  = ST_IDLE;
         s_event  = true;
-        vibration_start(DRINK_CONTINUOUS_STRENGTH, DRINK_CUE_OK_MS);
+        vibration_start(100, DRINK_CUE_OK_MS);
         LOG_I("Drink: upright = (%.2f, %.2f, %.2f) dev=%.3f g", s_ref[0], s_ref[1], s_ref[2], dev);
         return;
     }
@@ -256,7 +330,7 @@ static void runCalibration(uint32_t now, const float *a)
 
     s_state = s_hasRef ? ST_IDLE : ST_STOPPED;
     s_event = true;
-    vibration_start(DRINK_CONTINUOUS_STRENGTH, DRINK_CUE_FAIL_MS);
+    vibration_start(100, DRINK_CUE_FAIL_MS);
     LOG_W("Drink: calibration failed, %s", s_hasRef ? "keeping the previous reference" : "stopped");
 }
 
@@ -269,6 +343,15 @@ static void runCalibration(uint32_t now, const float *a)
 static bool drink_init(void)
 {
     s_state = ST_STOPPED;
+
+    Preferences prefs;
+    if (prefs.begin("drink", false)) {
+        s_sens = prefs.getUChar("sens", DRINK_SENS_DEFAULT);
+        prefs.end();
+    }
+    if (s_sens >= SENS_COUNT) s_sens = DRINK_SENS_DEFAULT;
+
+    LOG_I("Drink: sensitivity %u/%u (start %u deg)", s_sens + 1, SENS_COUNT, SENS_LEVELS[s_sens]);
     LOG_I("Drink: press A to start");
     return true;
 }
@@ -282,6 +365,7 @@ static void drink_update(void)
     uint32_t now = millis();
 
     handleButton(now);
+    handleSensButton(now);
     if (s_state == ST_STOPPED) return;
 
     float a[3];
@@ -299,18 +383,19 @@ static void drink_update(void)
     }
 
     s_tiltDeg = angleFromRef(s_filt);
+    s_tiltSlow += DRINK_PEAK_ALPHA * (s_tiltDeg - s_tiltSlow);
 
     // ---- 状態遷移 ----
     switch (s_state) {
     case ST_IDLE:
-        if (s_tiltDeg >= DRINK_TILT_START_DEG) {
+        if (s_tiltDeg >= startDeg()) {
             s_state       = ST_TILTING;
             s_tiltSinceMs = now;
         }
         break;
 
     case ST_TILTING:
-        if (s_tiltDeg < DRINK_TILT_END_DEG) {
+        if (s_tiltDeg < endDeg()) {
             s_state = ST_IDLE;
         } else if (now - s_tiltSinceMs >= DRINK_START_HOLD_MS) {
             s_state       = ST_DRINKING;
@@ -318,14 +403,21 @@ static void drink_update(void)
             s_pulseIndex  = 0;
             s_nextPulseMs = now;
             s_drinkStartMs = now;
+            s_peakDeg      = s_tiltSlow;
             LOG_I("Drink: start (tilt %.0f deg)", s_tiltDeg);
         }
         break;
 
-    case ST_DRINKING:
-        if (s_tiltDeg < DRINK_TILT_END_DEG) {
-            s_state = ST_IDLE;
-            s_event = true;
+    case ST_DRINKING: {
+        s_peakDeg -= DRINK_PEAK_LEAK_DPS * DRINK_PERIOD_MS / 1000.0f;
+        if (s_peakDeg < s_tiltSlow) s_peakDeg = s_tiltSlow;
+
+        bool upright  = s_tiltDeg < endDeg();
+        bool returned = DRINK_RETURN_DEG > 0 && s_tiltDeg < s_peakDeg - DRINK_RETURN_DEG;
+        if (upright || returned) {
+            s_state     = upright ? ST_IDLE : ST_LOWERED;
+            s_valleyDeg = s_tiltDeg;
+            s_event     = true;
             vibration_stop();
             LOG_I("Drink: stop (gulps %u)", s_gulps);
         } else {
@@ -334,6 +426,17 @@ static void drink_update(void)
 #else
             runGulp(now);
 #endif
+        }
+        break;
+    }
+
+    case ST_LOWERED:   // 元の位置まで戻ったか、もう一度傾けたか
+        if (s_tiltDeg < s_valleyDeg) s_valleyDeg = s_tiltDeg;
+        if (s_tiltDeg < endDeg()) {
+            s_state = ST_IDLE;
+        } else if (s_tiltDeg >= startDeg() && s_tiltDeg >= s_valleyDeg + DRINK_RETIP_DEG) {
+            s_state       = ST_TILTING;
+            s_tiltSinceMs = now;
         }
         break;
 
@@ -363,6 +466,8 @@ static size_t drink_encode(uint8_t *buf, size_t cap)
     if (s_state == ST_DRINKING) p.flags |= DRINK_FLAG_ACTIVE;
     if (s_state == ST_CALIBRATING) p.flags |= DRINK_FLAG_CALIBRATING;
     else if (s_state != ST_STOPPED) p.flags |= DRINK_FLAG_ARMED;
+    if (s_sensShow) p.flags |= DRINK_FLAG_SENS;
+    p.flags |= s_sens << DRINK_SENS_SHIFT;
     p.tilt_deg = (uint8_t)(s_tiltDeg + 0.5f);
     p.gulps    = s_gulps;
     memcpy(buf, &p, sizeof(p));
@@ -389,6 +494,10 @@ static int drink_to_text(const uint8_t *data, size_t len, char *out, size_t cap)
     if (len != sizeof(DrinkPayload)) return 0;
     DrinkPayload p;
     memcpy(&p, data, sizeof(p));
+    if (p.flags & DRINK_FLAG_SENS) {
+        uint8_t sens = (p.flags >> DRINK_SENS_SHIFT) & 0x07;
+        if (sens < SENS_COUNT) return snprintf(out, cap, "SENS %u/%u %udeg\n", sens + 1, SENS_COUNT, SENS_LEVELS[sens]);
+    }
     if (p.flags & DRINK_FLAG_CALIBRATING) return snprintf(out, cap, "HOLD STILL\n");
     if (!(p.flags & DRINK_FLAG_ARMED))    return snprintf(out, cap, "PRESS A\n");
     return snprintf(out, cap, "%s %3udeg #%u\n", (p.flags & DRINK_FLAG_ACTIVE) ? "GOKU" : "----", p.tilt_deg, p.gulps);

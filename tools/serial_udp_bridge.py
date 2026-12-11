@@ -150,7 +150,7 @@ def run_demo(args, sock, dest):
             ax = math.sin(rad) * math.cos(phase * 0.3)
             ay = math.sin(rad) * math.sin(phase * 0.3)
             az = math.cos(rad)
-            active = tilt >= 20   # DRINK_TILT_START_DEG
+            active = tilt >= 20   # DRINK_SENS_LEVELS の既定
             if active and seq[i] % 5 == 0:
                 gulps[i] += 1
 

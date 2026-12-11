@@ -197,9 +197,9 @@ void app_loop(void)
     }
 #endif
 
-    // ボタン B: MAC 表示の切り替え。画面が消えたら通常表示に戻す
+    // ボタン B の短押し: MAC 表示の切り替え（長押しは drink が感度の切り替えに使う）。画面が消えたら通常表示に戻す
     if (!display_is_on()) s_showInfo = false;
-    if (M5.BtnB.wasPressed()) {
+    if (M5.BtnB.wasClicked()) {
         s_showInfo  = !s_showInfo;
         s_infoDrawn = false;
     }
