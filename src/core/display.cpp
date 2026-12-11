@@ -9,6 +9,7 @@
 static uint32_t s_lastDraw     = 0;
 static uint32_t s_lastActivity = 0;
 static bool     s_on           = true;
+static bool     s_wokeFromOff  = false;   // 直前の display_wake() で点灯したか
 
 /**
  * @brief LCD を横向き・黒背景・既定の明るさで初期化し、自動消灯タイマーを開始する。
@@ -43,12 +44,21 @@ bool display_due(uint32_t now)
 void display_wake(void)
 {
     s_lastActivity = millis();
+    s_wokeFromOff  = !s_on;
     if (s_on) return;
 
     M5.Display.wakeup();
     s_on       = true;
     s_lastDraw = 0;   // すぐ描き直す
     LOG_D("Display on");
+}
+
+/**
+ * @brief 直前の display_wake()（＝最後のボタン操作）で、消えていた画面が点いたか。
+ */
+bool display_woke_from_off(void)
+{
+    return s_wokeFromOff;
 }
 
 /**
@@ -120,7 +130,7 @@ void display_footer(void)
 }
 
 /**
- * @brief 致命的エラー。画面を点灯して赤背景にメッセージを出し、停止する（復帰しない）。
+ * @brief 致命的エラー。画面を点灯して赤背景にメッセージを 10 秒出し、再起動する（呼び出し元には戻らない）。
  *
  * @param message 表示するメッセージ
  */
@@ -133,5 +143,6 @@ void display_fatal(const char *message)
     M5.Display.setTextSize(2);
     M5.Display.setTextColor(TFT_WHITE, TFT_RED);
     M5.Display.println(message);
-    while (true) { delay(1000); }
+    delay(10000);
+    ESP.restart();
 }

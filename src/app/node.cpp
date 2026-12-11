@@ -28,6 +28,10 @@ static uint16_t s_seq       = 0;
 static uint32_t s_sendCount = 0;
 static uint32_t s_lastTx    = 0;
 static bool     s_showInfo  = false;   // ボタン B の MAC 表示中
+#if COMM_LOW_POWER
+static uint8_t  s_retryLeft = 0;       // 状態変化の送信の残り再送回数
+static uint32_t s_retryAtMs = 0;       // 次に再送する時刻
+#endif
 static bool     s_infoDrawn = false;
 
 static constexpr uint32_t IDLE_MAX_WAIT_MS = 100;   // ボタン応答のため、待ちはこれ以上にしない
@@ -167,20 +171,35 @@ void app_loop(void)
 #if COMM_ENABLE
     // 定期送信に加え、モジュールの状態変化（検出の開始・警報など）があればすぐ送る
     bool event = scheduler_take_events();
-    if (event || now - s_lastTx >= COMM_TX_PERIOD_MS) {
+#if COMM_LOW_POWER
+    bool retry = s_retryLeft > 0 && (int32_t)(now - s_retryAtMs) >= 0;
+#else
+    bool retry = false;   // 送信結果が後から届き、送信周期も短いので再送しない
+#endif
+    if (event || retry || now - s_lastTx >= COMM_TX_PERIOD_MS) {
         s_lastTx = now;
         size_t len = buildPacket(now);
         if (comm_send(s_packet, len)) {
             s_sendCount++;
         }
+#if COMM_LOW_POWER
+        // 状態変化が届かなければ送り直す（中身は最新の状態なので、二重に届いても害はない）
+        if (comm_last_send_ok()) {
+            s_retryLeft = 0;
+        } else {
+            if (event)      s_retryLeft = COMM_EVENT_RETRY_MAX;
+            else if (retry) s_retryLeft--;
+            s_retryAtMs = millis() + COMM_EVENT_RETRY_MS;
+        }
+#endif
         LOG_D("Sent seq=%u len=%u last=%s", (unsigned)(s_seq - 1), (unsigned)len,
               comm_last_send_ok() ? "OK" : "FAIL");
     }
 #endif
 
-    // ボタン B: MAC 表示の切り替え。画面が消えたら通常表示に戻す
+    // ボタン B の短押し: MAC 表示の切り替え（長押しは drink が感度の切り替えに使う）。画面が消えたら通常表示に戻す
     if (!display_is_on()) s_showInfo = false;
-    if (M5.BtnB.wasPressed()) {
+    if (M5.BtnB.wasClicked()) {
         s_showInfo  = !s_showInfo;
         s_infoDrawn = false;
     }
