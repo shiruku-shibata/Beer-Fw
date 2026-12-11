@@ -19,31 +19,29 @@
 ```mermaid
 flowchart TB
     S["node（M5StickC Plus2 × 最大 8 台）<br/>有効なモジュールを周期ごとに計測<br/>全モジュールの値を 1 パケットにまとめて送信"]
-    R["gateway（M5StickC Plus2 × 1 台）<br/>WiFi AP + ESP-NOW で受信、MAC で node を識別<br/>受信ごとに JSON を 1 行シリアル出力"]
-    P["PC 側の受け口（方式未決）<br/>GDExtension でシリアルを直接読む、または<br/>ブリッジがシリアルを UDP に中継する"]
+    R["gateway（M5StickC シリーズ × 1 台）<br/>WiFi AP + ESP-NOW で受信、MAC で node を識別<br/>受信ごとに JSON を 1 行シリアル出力"]
+    P["PC 側の受け口<br/>beer-rhythm: GDExtension でシリアルを直接読む<br/>接続確認（godot/）: ブリッジが UDP に中継する"]
     G["Godot Engine<br/>node ごとに 1 サンプルずつ受け取る<br/>ゲーム側ロジック（本書の対象外）"]
 
-    S -- "ESP-NOW · ヘッダ + モジュール別レコード · 10 Hz" --> R
+    S -- "ESP-NOW · ヘッダ + モジュール別レコード<br/>node 10 Hz、mug 1 Hz + 状態変化時" --> R
     R -- "USB シリアル 1500000 bps · 1 行 1 JSON" --> P
     P -- "GDExtension 直結、または UDP" --> G
-
-    style P stroke-dasharray: 5 4
 ```
 
-PC 側の受け口は方式が未決（「Godot 連携方式」を参照）。Godot からデバイスへの逆方向の通信は現状ない。
+PC 側の受け口は「Godot 連携方式」を参照。Godot からデバイスへの逆方向の通信は現状ない。
 
 ## ハードウェア・開発環境
 
-node と gateway は同じデバイス・同じソースツリーを使い、PlatformIO の環境で役割を切り替える。
+node と gateway は同じソースツリーを使い、PlatformIO の環境で役割を切り替える。
 
 | 項目 | 内容 |
 | --- | --- |
-| デバイス | M5StickC Plus2（ESP32、内蔵 IMU、LCD、ボタン A） |
+| デバイス | node: M5StickC Plus2。gateway: M5StickC シリーズ（今の実機は ESP32-PICO-D4 の M5StickC / M5StickC Plus。Plus2 でも動作確認済み） |
 | platform | espressif32@6.5.0 |
 | board | m5stick-c |
 | framework | arduino |
-| ライブラリ | m5stack/M5StickCPlus2@^1.0.2、m5stack/M5Unified@0.1.12 |
-| ビルド前処理 | scripts/fix_dfrobot.py（依存で入る DFRobot_GP8XXX の `analogWriteResolution` 呼び出しをパッチ） |
+| ライブラリ | m5stack/M5Unified@0.1.12、m5stack/M5GFX@0.3.1 |
+| CI | GitHub Actions（`.github/workflows/build.yml`）が PR ごとに全環境をビルドする |
 | ビルド環境 | 下表 |
 | シリアル | USB。gateway は 1500000 bps、node は 115200 bps（`COMM_SERIAL_BAUD`） |
 
@@ -55,6 +53,7 @@ node と gateway は同じデバイス・同じソースツリーを使い、Pla
 | 汎用 | `node_lowpower` | `node` の省電力版。送信時だけ無線を起動し、1 秒ごと＋状態変化時に送る |
 | 汎用 | `gateway` | `-DROLE_GATEWAY`。ゲーム専用を含む全モジュールの JSON 変換を持つ |
 | ゲーム別 | `mug` | ビールジョッキ。`node_lowpower` + 飲酒検出（`-DMODULE_DRINK_ENABLE=1`） |
+| ゲーム別 | `mug_b` | `mug` と同じ。送り先だけ 2 組目の gateway にする（`-DCOMM_GATEWAY_MAC_HEX`） |
 
 ゲーム専用モジュールは `config.h` で `MODULE_GAME_DEFAULT` を既定値にする。node では 0（無効）、gateway では 1（有効）になるため、gateway は 1 種類のビルドでどのゲームの node からも受けられる。
 
@@ -79,7 +78,6 @@ pio run -e mug -t upload                  # ゲーム別（ビールジョッキ
 /
 ├── platformio.ini        # ビルド環境（汎用 node / node_lowpower / gateway、ゲーム別 mug）
 ├── doc/                  # 設計資料
-├── scripts/              # ビルド補助スクリプト
 └── src/
     ├── main.cpp          # setup() / loop()。起動順と呼び出しだけ
     ├── config.h          # コンパイル時設定・モジュール有効/無効
@@ -111,7 +109,7 @@ node は有効なモジュールを各自の周期で計測し、`COMM_TX_PERIOD
 **初期化**
 
 1. `system_init()`: M5、シリアル、LCD、電池残量を初期化する。
-2. `comm_init()`: WiFi を STA モード・切断状態にし、ESP-NOW を初期化して `COMM_GATEWAY_MAC` をピア登録する。失敗したら赤画面で停止する。
+2. `comm_init()`: WiFi を STA モード・切断状態にし、ESP-NOW を初期化して `COMM_GATEWAY_MAC` をピア登録する。失敗したら赤画面を 10 秒出して再起動する。
 3. 自機 MAC を 2 秒表示する。
 4. `scheduler_init()`: 登録された全モジュールの `init()` を呼ぶ。失敗したモジュールだけ無効にして続行する。
 
@@ -119,7 +117,7 @@ node は有効なモジュールを各自の周期で計測し、`COMM_TX_PERIOD
 
 1. `system_update()`: ボタン状態と電池残量（5 秒ごと）を更新する。
 2. `scheduler_run()`: 周期が来たモジュールの `update()` を呼ぶ。
-3. 送信周期が来たら、各モジュールの `encode()` でパケットを組み立てて送る。
+3. 送信周期が来たら、各モジュールの `encode()` でパケットを組み立てて送る。低電力通信では、状態変化の送信が届かなければ 50 ms おきに最大 3 回送り直す（`COMM_EVENT_RETRY_*`）。
 4. LCD は `DISPLAY_PERIOD_MS`（100 ms）ごとに更新する。各モジュールの `to_text()`、送信結果、電池残量を表示する。
 
 ## gateway 設計
@@ -146,6 +144,8 @@ gateway は最大 8 台の node を MAC で識別し、受信パケットごと�
 - 受信コールバックは `COMM_RX_QUEUE_LEN`（16）段のリングバッファにパケットを積むだけ。コールバックと loop の間は `portMUX` で排他する。満杯時は破棄して数え、loop 側で警告を出す。
 - loop はバッファが空になるまで取り出し、ヘッダを検証して node 表に記録し、JSON を出力する。
 - JSON の `node` は、MAC が `GATEWAY_NODE_TABLE`（`config.h`）にあればその番号、なければパケットの `node_id`。表は node を初めて受信したときに 1 回だけ引く。表にない node はログに追加用の 1 行を出す。
+- 長さや版数が合わないパケットは捨てて、送信元の MAC を警告に出す（5 秒に 1 回まで）。
+- 違う node が同じ番号になったら、両方の MAC を警告に出す。
 - `seq` の飛びから欠落数（`lost`）を数える。1000 以上の飛びは node の再起動とみなして数えない。
 - LCD の通常画面は、gateway 自身の加速度、node ごとの飲酒判定（drink の `to_text()` を番号順に最大 5 行。3 秒届かなければ `no data`）、AP MAC。最短 100 ms 間隔で描き直す。受信数・欠落数は画面に出さない（JSON には出す）。
 - ボタン B で AP MAC の大きな表示（AP MAC・チャンネル）と切り替える。node 側もボタン B で自機 MAC・`NODE_ID`・送信先 gateway MAC を表示する。
@@ -173,6 +173,7 @@ M5StickC Vibration Hat（M5Stack U159、[製品ページ](https://www.switch-sci
 | 送信時だけ無線を起動 | `node_lowpower` 系の環境では送信のたびに WiFi / ESP-NOW を起動し、送信完了（最大 30 ms 待ち）で止める。送るのは 1 秒ごとと、モジュールの状態変化時（`Module.take_event()`）。node 側は受信できない | `COMM_LOW_POWER=1`、`COMM_TX_PERIOD_MS=1000`（platformio.ini の `node_lowpower`）。通信自体を止めるなら `COMM_ENABLE=0` |
 | 画面の自動消灯 | 操作がなければ 10 秒でパネルをスリープし、バックライトを消す。ボタン A / B で点灯 | `DISPLAY_AUTO_OFF_MS`、`DISPLAY_BRIGHTNESS`（64） |
 | CPU クロック | 240 MHz → 80 MHz | `POWER_CPU_FREQ_MHZ` |
+| 自動電源オフ | 加速度が 0.15 g 以上変わらず、ボタン操作もないまま 20 分たったら電源を切る（`mug` 系のみ）。USB 給電中は切れないので deep sleep になる | `POWER_AUTO_OFF_MS`（platformio.ini の `mug`）、`POWER_AUTO_OFF_MOVE_G` |
 | 待ち時間の light sleep | 次のモジュール処理（最短 20 ms 後）まで light sleep。無線停止中・画面オフ・振動なしのときだけ | `POWER_LIGHT_SLEEP_ENABLE` |
 | 未使用デバイス | 内蔵ブザーとマイクを初期化しない | `system_init()` |
 
@@ -187,6 +188,8 @@ M5StickC Vibration Hat（M5Stack U159、[製品ページ](https://www.switch-sci
 | 20 % 以下 | 「残量低下」フラグ（`"low":1`）を立て、すぐ gateway へ送る。node の画面に `LOW BAT` | 25 % 以上に戻ったとき |
 | 5 % 以下 | 電源が落ちるまで 100 % で振動し続ける（他モジュールの振動より優先）。`"alarm":1` もすぐ送る | 10 % 以上に戻ったとき |
 
+残量は電池電圧から求める。振動中は電圧が下がって低く出るため、直近 30 秒（5 秒 × 6 回）の最大値を使う（`POWER_LEVEL_WINDOW`）。
+
 設定は `config.h` の `LOWBAT_LOW_PERCENT`、`LOWBAT_ALARM_PERCENT`、`LOWBAT_HYSTERESIS`。gateway 側（PC・Godot）は `battery.low` を見れば交換・充電の合図にできる。
 
 ## ゲーム: 飲酒検出（ビールジョッキ）
@@ -195,22 +198,32 @@ M5StickC Vibration Hat（M5Stack U159、[製品ページ](https://www.switch-sci
 
 ```mermaid
 stateDiagram-v2
-    [*] --> 基準取得: 起動 / ボタン A
-    基準取得 --> 待機: 静止姿勢を 0.5 秒平均
-    待機 --> 傾き中: 傾き ≥ 40°
-    傾き中 --> 待機: 傾き < 30°
-    傾き中 --> 飲んでいる: 0.3 秒継続
-    飲んでいる --> 待機: 傾き < 30°（振動停止）
+    [*] --> 停止中: 起動
+    停止中 --> 基準取得: ボタン A
+    基準取得 --> 待機: 静止した 0.5 秒が取れた
+    基準取得 --> 停止中: 10 秒たっても静止しない
+    待機 --> 傾き中: 傾き ≥ 感度の角度（既定 20°）
+    傾き中 --> 待機: 傾き < 15°
+    傾き中 --> 飲んでいる: 0.02 秒継続
+    飲んでいる --> 待機: 傾き < 15°（振動停止）
+    飲んでいる --> 戻し中: 一番深い傾きから 25° 戻った（振動停止）
+    戻し中 --> 傾き中: そこから 15° 傾け直した
+    戻し中 --> 待機: 傾き < 15°
 ```
+
+停止中以外では、ボタン A の短押しで基準取得へ、1 秒以上の長押しで停止中へ移る（図では省略）。
 
 | 項目 | 内容 |
 | --- | --- |
-| 直立の基準 | 起動直後、またはボタン A を押した直後の重力方向。ジョッキを机に置いた状態で行う |
+| 直立の基準 | ボタン A を離して 0.3 秒後からの、静止した 0.5 秒の重力方向。動いていれば測り直す。取れたら短く、10 秒で取れなければ長く振動し、前の基準に戻る（なければ停止中へ）。傾けたまま静止していると区別できないので、ジョッキを机に置いて行う |
+| 画面が消えているとき | 検出中のボタン A の短押しは、画面を点けるだけ（手に持ったまま基準を取り直さないため） |
 | 傾き | 基準とのなす角（方向は問わない）。M5Stick の入れ向きに依存しない |
-| 「持ち上げ」の扱い | 加速度だけでは高さを測れないため判定しない。満たしたジョッキを机に置いたまま 40° 傾けることはないので、傾きで代用する |
-| 振動 | 既定は飲んでいる間ずっと 100 % で振動する（`DRINK_VIB_CONTINUOUS=1`、強さは `DRINK_CONTINUOUS_STRENGTH`）。`DRINK_VIB_CONTINUOUS=0` で下のゴクッのパターンを繰り返す |
+| 感度 | 飲み始めの角度を 10 / 15 / 20 / 30 / 40° から選ぶ。ボタン B の 1 秒長押しで切り替え、本体（NVS）に保存する。飲み終わりはその 75 %（図の 15° は既定の 20° のとき） |
+| 戻しの判定 | 元の位置まで戻さなくても次の一口に移れるように、一番深い傾きからの戻りでも終わらせる。傾けた勢いの行き過ぎで終わらないよう、一番深い傾きは滑らかにした値で測り、10°/s で下げる |
+| 「持ち上げ」の扱い | 加速度だけでは高さを測れないため判定しない。満たしたジョッキを机に置いたまま 20° 傾けることはないので、傾きで代用する |
+| 振動 | 既定は飲んでいる間ずっと振動する。立ち上がりの 0.15 秒は 100 %、その後は電池のため 60 %（`DRINK_VIB_CONTINUOUS=1`、強さは `DRINK_CONTINUOUS_STRENGTH`）。5 秒（`DRINK_VIB_MAX_MS`）続いたら振動だけ止め、`active` は保つ。`DRINK_VIB_CONTINUOUS=0` で下のゴクッのパターンを繰り返す |
 | ゴクッ 1 回 | 100 % 160 ms → 休 40 ms → 100 % 120 ms（パターン時） |
-| ゴクッの間隔 | 40° で 650 ms、90° で 350 ms。深く傾けるほど速くなる。連続振動でも `gulps` はこの間隔で数える |
+| ゴクッの間隔 | 飲み始めの角度（既定 20°）で 650 ms、90° で 350 ms。深く傾けるほど速くなる。連続振動でも `gulps` はこの間隔で数える |
 | 設定 | `config.h` の `DRINK_*`。`MODULE_DRINK_ENABLE`（既定は node で 0、`mug` で 1）には accel と vibration が必要（不足はビルドエラー） |
 
 ## 通信プロトコル
@@ -276,24 +289,21 @@ gateway 自身の加速度・角速度の行（`GATEWAY_ACCEL_PERIOD_MS` ごと�
 
 どの方式でも、Godot 側は「1 メッセージ = 1 パケット分の JSON」を `node` ごとに受け取る形に揃える。
 
-接続確認用に「USB シリアル + PC ブリッジ」を実装済み（`tools/`・`godot/`）。手順は [godot-connection-test.md](godot-connection-test.md)。
+beer-rhythm は「USB シリアル + GDExtension」（gdext-serial、macOS の Apple シリコン用）を使う。接続確認用には「USB シリアル + PC ブリッジ」を使う（`tools/`・`godot/`）。手順は [godot-connection-test.md](godot-connection-test.md)。
 
 ## 現状の課題
 
 | 課題 | 場所 | 影響 | 方針 |
 | --- | --- | --- | --- |
 | 送信周期 100 ms（10 Hz） | `config.h` `COMM_TX_PERIOD_MS`、`ACCEL_PERIOD_MS` | ゲーム入力としては遅延が大きい | 必要なレートが決まったら設定値を下げる |
-| gateway MAC がハードコード | `config.h` `COMM_GATEWAY_MAC` | gateway を交換すると全 node の再ビルドが必要 | ブロードキャスト送信、またはペアリング手順を検討する |
+| gateway MAC がハードコード | `config.h` `COMM_GATEWAY_MAC` | gateway を交換すると全 node の書き込み直しが必要（`build_flags` の `COMM_GATEWAY_MAC_HEX` で変えられる） | ブロードキャスト送信、またはペアリング手順を検討する |
 | シリアルの帯域・ボーレート | gateway シリアル | 1500000 bps ≒ 150 kB/s。gateway 自身の行 約 142 バイト × 100 Hz ≒ 14 kB/s、`node` 環境の node 約 180 バイト × 10 Hz × 8 台 ≒ 14.4 kB/s で合計約 19 %。460800・921600 は macOS 標準ドライバ（FTDI / CH9102）で化けたため使わない。Windows では未確認 | ボーレートを変えるときは、使う PC・USB チップで実機確認する |
 | LCD を毎回全面再描画 | `core/display` | ちらつき | 必要なら差分描画にする |
-| 実機での動作確認が未実施 | — | 新構成は 2026-10-04 時点でビルド確認のみ | node・gateway を書き込んで確認する |
 
 解決済み（2026-10-04 の構成変更で対応）: 受信キュー 1 件による欠落、ログと JSON の混在、ペイロードに版数・シーケンス番号がない、Sender / Receiver で構造体を二重管理。
 
 ## 未決事項
 
-- [ ] Godot 連携方式をどれにするか（推奨: USB シリアル + PC ブリッジか GDExtension）
-- [ ] 使用する Godot のバージョンと対象 OS
 - [ ] ゲームで必要な送信レートと許容できる遅延
 - [ ] 同時に使う node の台数（現状の上限は 8 台）
 - [ ] 加速度以外に送るデータはあるか（ボタンなど。gateway のジャイロ・node の電池残量は対応済み）

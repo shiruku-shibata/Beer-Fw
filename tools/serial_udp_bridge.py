@@ -22,6 +22,11 @@ import socket
 import sys
 import time
 
+try:
+    from termios import error as TermiosError   # ポートを抜いた瞬間などに出る。OSError ではない
+except ImportError:                             # Windows
+    TermiosError = OSError
+
 DEFAULT_BAUD = 1500000   # gateway の COMM_SERIAL_BAUD（src/config.h）
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_UDP_PORT = 9000
@@ -38,14 +43,16 @@ def log(msg):
 # シリアル
 # =============================================
 def find_port():
-    """USB シリアルのポートを 1 つ探す。見つからなければ None。"""
+    """USB シリアルのポートを探す。見つからなければ None。複数あれば一覧を出して終了する。"""
     from serial.tools import list_ports
 
     ports = [p for p in list_ports.comports() if p.vid is not None]   # USB 機器だけ（Bluetooth 等を除く）
     if not ports:
         return None
     if len(ports) > 1:
-        log("USB シリアルが複数あります。--port で指定できます: " + ", ".join(p.device for p in ports))
+        # 名前では gateway と node を区別できず、node を開くと文字化けするだけなので、選んでもらう
+        sys.exit("USB シリアルが複数あります。gateway を --port で指定してください: "
+                 + ", ".join(p.device for p in ports))
     return ports[0].device
 
 
@@ -70,7 +77,7 @@ def run_serial(args, sock, dest):
     ログ行はそのまま表示する。ポートが見つからない・切れたときは待って再接続し続ける。
     """
     try:
-        import serial
+        import serial  # noqa: F401（入っているかの確認）
     except ImportError:
         sys.exit("pyserial がありません。~/.platformio/penv/bin/python で実行するか、pip install pyserial してください")
 
@@ -86,7 +93,7 @@ def run_serial(args, sock, dest):
 
         try:
             ser = open_serial(port, args.baud)
-        except serial.SerialException as e:
+        except (OSError, TermiosError) as e:   # SerialException は OSError の子
             log("%s を開けません: %s（pio device monitor などが使っていないか確認）" % (port, e))
             time.sleep(RECONNECT_WAIT_S)
             continue
@@ -111,8 +118,8 @@ def run_serial(args, sock, dest):
                         print(line, flush=True)
                 elif line:
                     print("  gateway", line, flush=True)   # "# " 始まりのログ・起動時の出力
-        except serial.SerialException as e:
-            log("シリアルが切れました: %s" % e)
+        except (OSError, TermiosError) as e:
+            log("中継が切れました: %s" % e)
             ser.close()
             time.sleep(RECONNECT_WAIT_S)
 
@@ -143,7 +150,7 @@ def run_demo(args, sock, dest):
             ax = math.sin(rad) * math.cos(phase * 0.3)
             ay = math.sin(rad) * math.sin(phase * 0.3)
             az = math.cos(rad)
-            active = tilt >= 40
+            active = tilt >= 20   # DRINK_SENS_LEVELS の既定
             if active and seq[i] % 5 == 0:
                 gulps[i] += 1
 

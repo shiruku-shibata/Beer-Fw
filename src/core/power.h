@@ -25,6 +25,13 @@ void power_update(uint32_t now);
 int power_battery_level(void);
 
 /**
+ * @brief 電源を切る。戻らない。
+ *        電池駆動なら電源が切れ、電源ボタンで起動する。USB 給電中は切れないので deep sleep になり、
+ *        ボタン A か電源の入れ直しで起動する。
+ */
+void power_off(void);
+
+/**
  * @brief 次の処理まで待つ。allow_sleep なら light sleep（POWER_LIGHT_SLEEP_ENABLE 時）、
  *        そうでなければ delay()（CPU はアイドル）。
  *

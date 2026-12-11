@@ -8,7 +8,7 @@ gateway の出力が Godot まで届くかを確かめるための最小構成�
 
 ```mermaid
 flowchart LR
-    N["node<br/>（M5StickC Plus2）"] -- ESP-NOW --> GW["gateway<br/>（M5StickC Plus2）"]
+    N["node<br/>（M5StickC Plus2）"] -- ESP-NOW --> GW["gateway<br/>（M5StickC シリーズ）"]
     GW -- "USB シリアル<br/>1 行 1 JSON" --> B["tools/serial_udp_bridge.py"]
     B -- "UDP 127.0.0.1:9000<br/>1 パケット 1 JSON" --> GD["godot/<br/>接続確認画面"]
 ```
@@ -54,7 +54,7 @@ Godot で `godot/project.godot` を開いて実行（F5）。Gateway と Node 1�
 
 | 表示 | 正常 | 異常のときに疑うところ |
 | --- | --- | --- |
-| 上部のステータス | 緑。`pkt/s` が node 台数 × 送信レート（`node` は 10/s、`node_lowpower`・`mug` は 1/s ＋状態変化時）＋ gateway 自身の 10/s | 黄色「Listening…」: ブリッジ未起動、またはブリッジにデータが来ていない。赤: UDP ポートを他のアプリが使用中 |
+| 上部のステータス | 緑。`pkt/s` が node 台数 × 送信レート（`node` は 10/s、`node_lowpower`・`mug` は 1/s ＋状態変化時）＋ gateway 自身の 100/s | 黄色「Listening…」: ブリッジ未起動、またはブリッジにデータが来ていない。赤: UDP ポートを他のアプリが使用中 |
 | Node カードのタイトル | 緑 | 赤「(no data)」: その node から 1 秒以上届いていない。電源、`COMM_GATEWAY_MAC`、距離を確認 |
 | Gateway カード | 緑。gateway を傾けると動く | Gateway だけ出て Node が出ない: シリアルとブリッジは正常で、node 側（電源・`COMM_GATEWAY_MAC`・距離）の問題。Gateway が「(no data)」: gateway の IMU 初期化失敗（ログに `Gateway accel unavailable`）か `GATEWAY_ACCEL_ENABLE=0` |
 | `lost` | 0 のまま、たまに増える程度 | 増え続ける: 電波が弱い、または送信レートに対してシリアルが詰まっている |
@@ -78,8 +78,3 @@ func _on_packet(node_id: int, data: Dictionary) -> void:
 ```
 
 `data` は gateway の JSON そのまま。キーは [system-architecture.md](system-architecture.md) の「シリアル出力」を参照。
-
-## 未決事項
-
-- [ ] ゲーム用のプロジェクトをこのリポジトリの `godot/` に置くか、別リポジトリにするか
-- [ ] ブリッジを使い続けるか、GDExtension でシリアルを直接読むか（ブリッジは別プロセスの起動が必要）

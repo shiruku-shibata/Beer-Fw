@@ -19,7 +19,8 @@ M5StickC Plus2 を使ったゲーム用の共通ファームウェア。
 
 ## 必要なもの
 
-- M5StickC Plus2（node 1 台〜、gateway 1 台）
+- M5StickC Plus2（node 用、1 台〜）
+- M5StickC シリーズ 1 台（gateway 用。M5StickC Plus2 でもよい）
 - M5StickC Vibration Hat（M5Stack U159）（振動を使う場合）
 - [PlatformIO](https://platformio.org/)（VS Code 拡張または CLI）
 
@@ -31,6 +32,7 @@ M5StickC Plus2 を使ったゲーム用の共通ファームウェア。
 | 汎用 | `node_lowpower` | 送信側の省電力版。送信時だけ無線を起動し、1 秒ごと＋状態変化時に送信 |
 | 汎用 | `gateway` | 受信機。全ゲーム共通。受信データを JSON 1 行ずつ USB シリアルへ出力 |
 | ゲーム別 | `mug` | ビールジョッキ（`node_lowpower` + 飲酒検出） |
+| ゲーム別 | `mug_b` | `mug` と同じ。送り先だけ 2 組目の gateway にする |
 
 ```sh
 pio run -e gateway -t upload                                   # 受信機
@@ -41,7 +43,7 @@ pio device monitor -e gateway                                  # gateway のシ�
 pio device monitor -e mug                                      # node のシリアル出力（115200 bps）
 ```
 
-node 側の送信先は `src/config.h` の `COMM_GATEWAY_MAC`。受信機の起動画面に出る AP MAC を設定する。
+node 側の送信先は `src/config.h` の `COMM_GATEWAY_MAC`。受信機の起動画面に出る AP MAC を設定する。本体を交換・追加するときの手順は [doc/mac-address-guide.md](doc/mac-address-guide.md) を参照。
 
 新しいゲームの足し方は [doc/system-architecture.md](doc/system-architecture.md) の「ビルド環境」を参照。
 
@@ -61,6 +63,8 @@ gateway の通常画面には、上から gateway 自身の加速度、node ご�
 | 飲酒判定の行 | 意味 |
 | --- | --- |
 | `N1 PRESS A` | node 1 は検出前（node の A ボタンで開始） |
+| `N1 SENS 3/5 20deg` | 感度を切り替えた（B ボタンの長押し） |
+| `N1 HOLD STILL` | 姿勢の基準を取得中（ジョッキを動かさない） |
 | `N1 ----  3deg #12` | 検出中・飲んでいない（傾き 3°、ゴクッ累計 12 回） |
 | `N1 GOKU  52deg #12`（黄） | 飲んでいる |
 | `N1 no data`（赤） | 3 秒以上届いていない |
@@ -77,18 +81,36 @@ gateway の通常画面には、上から gateway 自身の加速度、node ご�
 ```
 
 - MAC はチップ固有で、再起動や書き直しでは変わらない。node の B ボタンで出る `My MAC`（起動時にも 2 秒出る）を使う。
-- 表にない node は書き込み時の `NODE_ID` のまま出力する。gateway のログに `Add: {"AA:BB:CC:DD:EE:FF", 1},` と表に足す 1 行が出るので、それをコピーすればよい。
+- 表にない node は書き込み時の `NODE_ID` のまま出力する。gateway のログに `Add: {"AA:BB:CC:DD:EE:FF", 1},` と表に足す 1 行が出るので、表の最後に足す。**その前の行の末尾に ` \` を付ける**（ないとビルドエラーになる）。
 - 同じ MAC や同じ番号が表に 2 回あると、gateway の起動時に警告が出る。
 
 ## 使い方（ビールジョッキ）
 
-1. ジョッキを机にまっすぐ置き、A ボタンを押す（姿勢の基準を記録して検出開始）
-2. 飲む（傾ける）と振動する
-3. A ボタン短押しで基準の取り直し、1 秒以上の長押しで停止
+1. ジョッキを机にまっすぐ置き、A ボタンを押して離す。動かさずに待つ（約 1 秒）
+   - 短い振動: 姿勢の基準が取れて、検出が始まった
+   - 長い振動: 10 秒待っても静止しなかった。置き直してもう一度 A ボタンを押す
+2. 飲む（傾ける）と振動する。傾けたままでも 5 秒で振動は止まる
+   - 次の一口は、少し（25° くらい）戻してから傾け直せばよい。元の位置まで戻さなくてよい
+3. A ボタン短押しで基準の取り直し、1 秒以上の長押しで停止。画面が消えているときの短押しは、画面を点けるだけ（もう一度押すと取り直す）
+4. B ボタンを 1 秒長押しすると、感度が 1 段階変わる（下の表。5 の次は 1）。本体に保存され、電源を切っても残る
+5. 20 分間動かさずボタンも押さないと、電源が切れる。電源ボタンで起動し、A ボタンで始め直す（USB 給電中は A ボタンでも起動する）
+
+| 感度（画面の表示） | 飲み始めの角度 |
+| --- | --- |
+| `SENS 1/5 10deg` | 10°（一番ゆるい） |
+| `SENS 2/5 15deg` | 15° |
+| `SENS 3/5 20deg` | 20°（最初の設定） |
+| `SENS 4/5 30deg` | 30° |
+| `SENS 5/5 40deg` | 40°（一番きつい） |
 
 ## 受信データ（Godot・PC 側向け）
 
 gateway は node から 1 パケット受け取るごとに、USB シリアルへ JSON を 1 行出す。Godot では `tools/serial_udp_bridge.py` が UDP に中継したものを `godot/gateway_receiver.gd`（`GatewayReceiver`）で受け取る。手順は [doc/godot-connection-test.md](doc/godot-connection-test.md)。
+
+**beer-rhythm で使うとき**は、ゲームが gateway のシリアルを直接読む。
+
+- ブリッジは起動しない（ポートを取り合うため）
+- PC に USB でつなぐのは gateway だけにし、node（ジョッキ）は外す。両方つなぐと、ゲームが node のポートを開くことがある
 
 ```mermaid
 flowchart LR
@@ -171,8 +193,8 @@ func _on_gateway(data: Dictionary) -> void:
 | `accel.x` / `accel.y` / `accel.z` | float | 内蔵 IMU の加速度 [G]。静止時は合計で約 1.0（重力）。軸は M5StickC Plus2 本体の向き |
 | `gyro.x` / `gyro.y` / `gyro.z` | float | gateway の行（`node` = 0）だけ。内蔵 IMU の角速度 [deg/s]（±2000）。補正なしの生の値で、Sensor Test App の gX/gY/gZ と同じ単位・向き |
 | `vibration` | int | 今の振動の強さ（0〜100 [%]）。0 なら止まっている |
-| `drink.armed` | 0 / 1 | 1 = 検出中（A ボタンで開始済み）。0 のときは他の `drink` の値を使わない |
-| `drink.active` | 0 / 1 | 1 = 飲んでいる。40° 以上の傾きが 0.3 秒続くと 1、30° 未満に戻ると 0 |
+| `drink.armed` | 0 / 1 | 1 = 検出中（A ボタンを押して、姿勢の基準が取れている）。0 のときは他の `drink` の値を使わない |
+| `drink.active` | 0 / 1 | 1 = 飲んでいる。感度の角度（既定 20°）以上の傾きが 0.02 秒（判定 1 回分）続くと 1。その 75 %（既定 15°）未満に戻るか、一番深い傾きから 25° 戻ると 0 |
 | `drink.tilt` | int | 直立の基準からの傾き [deg]。方向は区別しない |
 | `drink.gulps` | int | 「ゴクッ」の回数の累計（連続振動のときも同じ間隔で数える）。node の再起動で 0 に戻る |
 | `battery.level` | int | 電池残量 [%]。取得できないときは負の値 |
@@ -191,6 +213,8 @@ func _on_gateway(data: Dictionary) -> void:
 
 ## ドキュメント
 
+- [doc/exhibition-checklist.md](doc/exhibition-checklist.md) — 展示の準備・当日の確認と、困ったときの対処
+- [doc/mac-address-guide.md](doc/mac-address-guide.md) — MAC アドレスの仕組みと、gateway・node を交換・追加するときの手順
 - [doc/system-architecture.md](doc/system-architecture.md) — システム構成・ビルド環境・通信プロトコル・各機能の仕様
 - [doc/gateway-accel.md](doc/gateway-accel.md) — gateway 自身の加速度・角速度（`node` = 0 の行）の仕様と設計判断
 - [doc/fw-structure-proposal.md](doc/fw-structure-proposal.md) — ファイル構成の設計意図、モジュールの追加手順

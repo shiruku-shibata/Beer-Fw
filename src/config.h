@@ -63,13 +63,24 @@
 #endif
 
 #define DRINK_PERIOD_MS               20     // 判定周期 [ms]
-#define DRINK_TILT_START_DEG          40     // この角度以上で飲み始め候補 [deg]
-#define DRINK_TILT_END_DEG            30     // この角度未満で飲み終わり [deg]
-#define DRINK_START_HOLD_MS           300    // 飲み始めと判定するまでの継続時間 [ms]
+// 感度（飲み始めの角度 [deg]）。ゆるい順。B ボタンの長押しで切り替え、本体に保存する
+#define DRINK_SENS_LEVELS             {10, 15, 20, 30, 40}
+#define DRINK_SENS_DEFAULT            2      // 保存された値がないときの感度（上の表の 0 始まりの位置）
+#define DRINK_SENS_HOLD_MS            1000   // ボタン B をこの時間長押しで感度を切り替え [ms]
+#define DRINK_SENS_SHOW_MS            3000   // 切り替えた感度を画面に出す時間 [ms]
+#define DRINK_TILT_END_PERCENT        75     // 飲み始めの角度のこの割合を下回ったら飲み終わり [%]（20° なら 15°）
+// 元の位置まで戻さなくても次の一口に移れるようにする判定
+#define DRINK_RETURN_DEG              25     // 一番深い傾きからこれだけ戻ったら飲み終わり [deg]。0 = 使わない
+#define DRINK_RETIP_DEG               15     // 戻したところからこれだけ傾け直したら飲み始め候補 [deg]
+#define DRINK_PEAK_ALPHA              0.1f   // 一番深い傾きを求めるローパス係数（傾けた勢いの行き過ぎを無視する）
+#define DRINK_PEAK_LEAK_DPS           10     // 一番深い傾きの記録を下げる速さ [deg/s]（ゆっくりした姿勢の変化では終わらせない）
+#define DRINK_START_HOLD_MS           20     // 飲み始めと判定するまでの継続時間 [ms]
 #ifndef DRINK_VIB_CONTINUOUS
 #define DRINK_VIB_CONTINUOUS          1      // 1: 飲んでいる間ずっと振動 / 0: ゴクッのパターンを繰り返す
 #endif
-#define DRINK_CONTINUOUS_STRENGTH     100    // 連続振動の強さ [%]
+#define DRINK_CONTINUOUS_STRENGTH     60     // 連続振動の強さ [%]（電池のため 100 より下げている）
+#define DRINK_VIB_KICK_MS             150    // 振動の立ち上がりで 100 % にする時間 [ms]（弱いままだと回り始めが遅い）
+#define DRINK_VIB_MAX_MS              5000   // 1 回の「飲んでいる」で振動する上限 [ms]（基準の間違いで電池が切れるまで振動するのを防ぐ）
 #define DRINK_GULP_STRENGTH           100    // ゴクッの強さ [%]
 #define DRINK_GULP_ON1_MS             160    // 「ゴ」の振動時間 [ms]（モーターの立ち上がりに約 50 ms 必要）
 #define DRINK_GULP_GAP_MS             40     // 「ゴ」と「ク」の間 [ms]
@@ -77,7 +88,14 @@
 #define DRINK_GULP_INTERVAL_SLOW_MS   650    // 浅い傾きでのゴクッ間隔 [ms]
 #define DRINK_GULP_INTERVAL_FAST_MS   350    // 90° 傾けたときのゴクッ間隔 [ms]
 #define DRINK_CALIB_SAMPLES           25     // 直立基準を取るサンプル数（× DRINK_PERIOD_MS）
-#define DRINK_FILTER_ALPHA            0.3f   // ローパス係数（小さいほど滑らか・遅い）
+#define DRINK_CALIB_SETTLE_MS         300    // A ボタンを離してから測り始めるまで [ms]（手の揺れを避ける）
+#define DRINK_CALIB_TIMEOUT_MS        10000  // この時間静止しなければ基準の取得をあきらめる [ms]
+#define DRINK_CALIB_STILL_G           0.04f  // 加速度のばらつき（標準偏差）がこれ以下なら静止とみなす [g]
+#define DRINK_CALIB_NORM_MIN_G        0.85f  // 静止時の加速度の大きさの下限 [g]（IMU の個体差を含めて 1 g ± 15 %）
+#define DRINK_CALIB_NORM_MAX_G        1.15f  // 同 上限 [g]
+#define DRINK_CUE_OK_MS               150    // 基準が取れた合図の振動 [ms]
+#define DRINK_CUE_FAIL_MS             800    // 基準が取れなかった合図の振動 [ms]
+#define DRINK_FILTER_ALPHA            0.6f   // ローパス係数（小さいほど滑らか・遅い）
 #define DRINK_STOP_HOLD_MS            1000   // ボタン A をこの時間以上長押しで検出停止 [ms]
 
 #define LOWBAT_PERIOD_MS              1000   // 電池残量の確認周期 [ms]
@@ -113,10 +131,25 @@
 #define COMM_SEND_TIMEOUT_MS    30      // 低電力通信で送信完了を待つ上限 [ms]
 #define COMM_RX_QUEUE_LEN       16      // gateway の受信リングバッファ段数
 
+// 低電力通信で、状態変化の送信が届かなかったときの再送
+#define COMM_EVENT_RETRY_MAX    3       // 再送する回数
+#define COMM_EVENT_RETRY_MS     50      // 再送の間隔 [ms]
+
 // node の送信先（gateway の AP MAC）
-#ifndef COMM_GATEWAY_MAC
+// build_flags で変えるときは数値 1 個で渡す（中かっこはシェルに展開されて壊れるため）:
+//   -DCOMM_GATEWAY_MAC_HEX=0x004B12A24C5D
+#define COMM_HEX_TO_MAC(hex)    {(uint8_t)((uint64_t)(hex) >> 40), (uint8_t)((uint64_t)(hex) >> 32), \
+                                 (uint8_t)((uint64_t)(hex) >> 24), (uint8_t)((uint64_t)(hex) >> 16), \
+                                 (uint8_t)((uint64_t)(hex) >> 8), (uint8_t)(hex)}
+#if defined(COMM_GATEWAY_MAC_HEX)
+#define COMM_GATEWAY_MAC        COMM_HEX_TO_MAC(COMM_GATEWAY_MAC_HEX)
+#elif !defined(COMM_GATEWAY_MAC)
 #define COMM_GATEWAY_MAC        {0x00, 0x4B, 0x12, 0xA2, 0x4C, 0x5D}
 #endif
+
+// 予備の gateway に、壊れた gateway の AP MAC を名乗らせる（node を書き込み直さずに交換できる）。
+// gateway の書き込み時に build_flags で渡す: -DGATEWAY_AP_MAC_HEX=0x004B12A24C5D
+// 同じ MAC の gateway を 2 台同時に動かさないこと。
 
 // node の識別番号（1〜255）。個体ごとに build_flags で上書きする
 #ifndef NODE_ID
@@ -148,6 +181,12 @@
 // =============================================
 #define POWER_CHECK_PERIOD_MS   5000
 #define POWER_LOW_PERCENT       15
+#ifndef POWER_AUTO_OFF_MS
+#define POWER_AUTO_OFF_MS       0       // node: 動かず操作もなければこの時間で電源を切る [ms]。0 = 切らない
+#endif
+#define POWER_AUTO_OFF_MOVE_G   0.15f   // 加速度がこれ以上変わったら「動いた」とみなす [g]
+#define POWER_LEVEL_SAMPLES     8       // 1 回の測定で平均する読み取り回数
+#define POWER_LEVEL_WINDOW      6       // この回数ぶん（× POWER_CHECK_PERIOD_MS）の最大値を残量とする（振動中の電圧降下を避ける）
 #define POWER_CPU_FREQ_MHZ      80      // CPU クロック [MHz]（WiFi・UART が動く下限）
 #ifndef POWER_LIGHT_SLEEP_ENABLE
 #define POWER_LIGHT_SLEEP_ENABLE 1      // 待ち時間を light sleep にする（通信なし・画面オフ・振動なしのときだけ）
@@ -197,6 +236,9 @@
 #if MODULE_LOWBAT_ENABLE && !MODULE_VIBRATION_ENABLE
 #error "MODULE_LOWBAT_ENABLE には MODULE_VIBRATION_ENABLE が必要です"
 #endif
-#if DRINK_TILT_END_DEG >= DRINK_TILT_START_DEG
-#error "DRINK_TILT_END_DEG は DRINK_TILT_START_DEG より小さくしてください"
+#if POWER_AUTO_OFF_MS > 0 && !MODULE_ACCEL_ENABLE
+#error "POWER_AUTO_OFF_MS には MODULE_ACCEL_ENABLE が必要です"
+#endif
+#if DRINK_TILT_END_PERCENT >= 100
+#error "DRINK_TILT_END_PERCENT は 100 より小さくしてください"
 #endif
