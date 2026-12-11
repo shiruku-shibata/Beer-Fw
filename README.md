@@ -205,3 +205,4 @@ func _on_gateway(data: Dictionary) -> void:
 - [doc/system-architecture.md](doc/system-architecture.md) — システム構成・ビルド環境・通信プロトコル・各機能の仕様
 - [doc/gateway-accel.md](doc/gateway-accel.md) — gateway 自身の加速度・角速度（`node` = 0 の行）の仕様と設計判断
 - [doc/fw-structure-proposal.md](doc/fw-structure-proposal.md) — ファイル構成の設計意図、モジュールの追加手順
+- [doc/exhibition-checklist.md](doc/exhibition-checklist.md) — 展示の準備・当日の確認と、困ったときの対処
