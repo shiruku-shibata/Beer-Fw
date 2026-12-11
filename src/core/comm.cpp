@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
-#include <esp_system.h>
+#include <esp_wifi.h>
 #include <esp_now.h>
 #include <stdio.h>
 #include <string.h>
@@ -76,7 +76,6 @@ uint32_t comm_dropped_count(void) { return 0; }
 //   COMM_LOW_POWER = 0: 無線を起動したまま送る
 //   COMM_LOW_POWER = 1: 送信のたびに無線を起動し、送信完了後に止める（省電力）
 // =============================================
-#include <esp_wifi.h>
 
 static const uint8_t  GATEWAY_MAC[6] = COMM_GATEWAY_MAC;
 static volatile bool  s_lastSendOk   = false;
@@ -257,18 +256,26 @@ static void onDataReceived(const uint8_t *mac, const uint8_t *data, int len)
  */
 bool comm_init(void)
 {
-#ifdef GATEWAY_AP_MAC_HEX
-    // 基本の MAC を変えて、AP MAC（= 基本 + 1）を指定の値にする。WiFi の初期化より前に行う
-    static const uint8_t BASE_MAC[6] = COMM_HEX_TO_MAC((GATEWAY_AP_MAC_HEX) - 1);
-    if (esp_base_mac_addr_set(BASE_MAC) != ESP_OK) LOG_E("Failed to override MAC");
-#endif
-
     // AP モードで起動（ESP-NOW 安定動作のため）
     WiFi.mode(WIFI_AP);
+#ifdef GATEWAY_AP_MAC_HEX
+    // WiFi.mode() が本体の MAC を設定し直すので、必ずその後に変える
+    static const uint8_t AP_MAC[6] = COMM_HEX_TO_MAC(GATEWAY_AP_MAC_HEX);
+    esp_wifi_set_mac(WIFI_IF_AP, AP_MAC);
+#endif
     WiFi.softAP("ESPNOW-RX", nullptr, COMM_ESPNOW_CHANNEL, 1);  // 隠し AP
     delay(200);
 
     strncpy(s_selfMac, WiFi.softAPmacAddress().c_str(), sizeof(s_selfMac) - 1);
+#ifdef GATEWAY_AP_MAC_HEX
+    // 変わっていないと node が 1 台も届かない。気づけるように起動を失敗させる
+    char want[18];
+    comm_mac_to_str(AP_MAC, want);
+    if (strcasecmp(want, s_selfMac) != 0) {
+        LOG_E("AP MAC override failed: want %s, got %s", want, s_selfMac);
+        return false;
+    }
+#endif
     LOG_I("AP  MAC: %s  <- set this to COMM_GATEWAY_MAC", s_selfMac);
     LOG_I("STA MAC: %s", WiFi.macAddress().c_str());
 

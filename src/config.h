@@ -242,6 +242,3 @@
 #if DRINK_TILT_END_PERCENT >= 100
 #error "DRINK_TILT_END_PERCENT は 100 より小さくしてください"
 #endif
-#if defined(GATEWAY_AP_MAC_HEX) && ((GATEWAY_AP_MAC_HEX) & 0xFF) == 0
-#error "GATEWAY_AP_MAC_HEX の末尾が 00 の MAC は使えません"
-#endif
