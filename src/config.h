@@ -181,6 +181,10 @@
 // =============================================
 #define POWER_CHECK_PERIOD_MS   5000
 #define POWER_LOW_PERCENT       15
+#ifndef POWER_AUTO_OFF_MS
+#define POWER_AUTO_OFF_MS       0       // node: 動かず操作もなければこの時間で電源を切る [ms]。0 = 切らない
+#endif
+#define POWER_AUTO_OFF_MOVE_G   0.15f   // 加速度がこれ以上変わったら「動いた」とみなす [g]
 #define POWER_LEVEL_SAMPLES     8       // 1 回の測定で平均する読み取り回数
 #define POWER_LEVEL_WINDOW      6       // この回数ぶん（× POWER_CHECK_PERIOD_MS）の最大値を残量とする（振動中の電圧降下を避ける）
 #define POWER_CPU_FREQ_MHZ      80      // CPU クロック [MHz]（WiFi・UART が動く下限）
@@ -231,6 +235,9 @@
 #endif
 #if MODULE_LOWBAT_ENABLE && !MODULE_VIBRATION_ENABLE
 #error "MODULE_LOWBAT_ENABLE には MODULE_VIBRATION_ENABLE が必要です"
+#endif
+#if POWER_AUTO_OFF_MS > 0 && !MODULE_ACCEL_ENABLE
+#error "POWER_AUTO_OFF_MS には MODULE_ACCEL_ENABLE が必要です"
 #endif
 #if DRINK_TILT_END_PERCENT >= 100
 #error "DRINK_TILT_END_PERCENT は 100 より小さくしてください"

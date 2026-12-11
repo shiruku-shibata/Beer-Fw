@@ -173,6 +173,7 @@ M5StickC Vibration Hat（M5Stack U159、[製品ページ](https://www.switch-sci
 | 送信時だけ無線を起動 | `node_lowpower` 系の環境では送信のたびに WiFi / ESP-NOW を起動し、送信完了（最大 30 ms 待ち）で止める。送るのは 1 秒ごとと、モジュールの状態変化時（`Module.take_event()`）。node 側は受信できない | `COMM_LOW_POWER=1`、`COMM_TX_PERIOD_MS=1000`（platformio.ini の `node_lowpower`）。通信自体を止めるなら `COMM_ENABLE=0` |
 | 画面の自動消灯 | 操作がなければ 10 秒でパネルをスリープし、バックライトを消す。ボタン A / B で点灯 | `DISPLAY_AUTO_OFF_MS`、`DISPLAY_BRIGHTNESS`（64） |
 | CPU クロック | 240 MHz → 80 MHz | `POWER_CPU_FREQ_MHZ` |
+| 自動電源オフ | 加速度が 0.15 g 以上変わらず、ボタン操作もないまま 20 分たったら電源を切る（`mug` 系のみ）。USB 給電中は切れないので deep sleep になる | `POWER_AUTO_OFF_MS`（platformio.ini の `mug`）、`POWER_AUTO_OFF_MOVE_G` |
 | 待ち時間の light sleep | 次のモジュール処理（最短 20 ms 後）まで light sleep。無線停止中・画面オフ・振動なしのときだけ | `POWER_LIGHT_SLEEP_ENABLE` |
 | 未使用デバイス | 内蔵ブザーとマイクを初期化しない | `system_init()` |
 

@@ -77,6 +77,19 @@ int power_battery_level(void)
 }
 
 /**
+ * @brief 電源を切る。戻らない。
+ */
+void power_off(void)
+{
+    LOG_I("Power off");
+    Serial.flush();
+    // light sleep で使った復帰タイマーが残っていると、deep sleep からすぐ起きてしまう
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+    esp_sleep_enable_ext0_wakeup(GPIO_NUM_37, 0);   // USB 給電中はボタン A で起きる
+    M5.Power.powerOff();
+}
+
+/**
  * @brief 次の処理まで待つ。allow_sleep なら light sleep、そうでなければ delay()（CPU はアイドル）。
  *
  * @param ms 待ち時間 [ms]

@@ -13,6 +13,8 @@
 #include "app/app.h"
 
 #include <Arduino.h>
+#include <math.h>
+#include <string.h>
 #include <stdio.h>
 #include "config.h"
 #include "core/comm.h"
@@ -21,6 +23,7 @@
 #include "core/power.h"
 #include "core/protocol.h"
 #include "core/scheduler.h"
+#include "modules/accel.h"
 #include "modules/module.h"
 
 static uint8_t  s_packet[PROTOCOL_MAX_PAYLOAD];
@@ -136,6 +139,33 @@ static void drawInfo(void)
     display_footer();
 }
 
+#if POWER_AUTO_OFF_MS > 0
+/**
+ * @brief 動きもボタン操作もないまま POWER_AUTO_OFF_MS が過ぎたら電源を切る。
+ *
+ * @param now 現在時刻 [ms]
+ */
+static void autoOffUpdate(uint32_t now)
+{
+    static float    s_base[3]  = {0, 0, 0};   // 最後に動いたときの加速度
+    static uint32_t s_activeMs = 0;
+
+    bool  active = M5.BtnA.isPressed() || M5.BtnB.isPressed();
+    float a[3];
+    if (!accel_get(&a[0], &a[1], &a[2])) return;   // 加速度が読めなければ判断できないので切らない
+
+    for (int i = 0; i < 3; i++) {
+        if (fabsf(a[i] - s_base[i]) >= POWER_AUTO_OFF_MOVE_G) active = true;
+    }
+    if (active) {
+        memcpy(s_base, a, sizeof(s_base));
+        s_activeMs = now;
+    } else if (now - s_activeMs >= POWER_AUTO_OFF_MS) {
+        power_off();
+    }
+}
+#endif
+
 /**
  * @brief node の初期化。通信を起動し（通信ありなら自機 MAC を 2 秒表示）、全モジュールを初期化する。
  */
@@ -195,6 +225,10 @@ void app_loop(void)
         LOG_D("Sent seq=%u len=%u last=%s", (unsigned)(s_seq - 1), (unsigned)len,
               comm_last_send_ok() ? "OK" : "FAIL");
     }
+#endif
+
+#if POWER_AUTO_OFF_MS > 0
+    autoOffUpdate(now);
 #endif
 
     // ボタン B の短押し: MAC 表示の切り替え（長押しは drink が感度の切り替えに使う）。画面が消えたら通常表示に戻す
